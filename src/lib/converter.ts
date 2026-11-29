@@ -167,15 +167,22 @@ export function convertFlights(
   const segments: Segment[] = [];
   const excluded: string[] = [];
 
-  // If the caller (e.g. the AI extractor) didn't tag directions, derive them
-  // from the routing exactly as the text parser does.
+  // Direction labels from an extractor are suggestions, not a reason to skip
+  // deterministic route/date splitting. In particular, an AI commonly marks
+  // every leg OUT; when the routing and dates show a return, repair that split
+  // even though every flight already has a direction value.
+  const inferred = splitDirections(flights);
+  const inferredHasReturn = inferred.inn.length > 0;
+  const inferredDirections = [...inferred.out, ...inferred.inn];
+  const directionConflict = inferredHasReturn && flights.some((flight, index) =>
+    flight.direction !== (index < inferred.out.length ? "OUT" : "IN")
+  );
   let ordered = flights;
-  if (flights.some((f) => !f.direction)) {
-    const { out, inn } = splitDirections(flights);
-    ordered = [...out, ...inn];
+  if (flights.some((f) => !f.direction) || directionConflict) {
+    ordered = inferredDirections;
     ordered.forEach((f, i) => {
       f.order = i;
-      f.direction = i < out.length ? "OUT" : "IN";
+      f.direction = i < inferred.out.length ? "OUT" : "IN";
     });
   }
 

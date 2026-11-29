@@ -1,4 +1,4 @@
-import { convertToSabre as convert, mergeAiFallback, mergeSourceFlights } from "../src/lib/converter";
+import { convertFlights, convertToSabre as convert, mergeAiFallback, mergeSourceFlights } from "../src/lib/converter";
 import { shouldAutoRunAi } from "../src/lib/ai";
 import { saveLearnedClass, clearLearnedClasses } from "../src/lib/cabinClasses";
 import { canSaveItinerary, learnItinerary, learnFlight, findLearnedItinerary, forgetItineraryForText, clearLearned } from "../src/lib/learning";
@@ -347,9 +347,59 @@ const aiCorrupted = compactParsed.flights.map((f) => ({ ...f, bookingClass: "Y",
 const protectedCompact = mergeSourceFlights(compactParsed.flights, aiCorrupted);
 assert(protectedCompact.every((f) => f.bookingClass === "Z"), "AI fallback cannot replace printed Z booking classes with Y");
 assert(protectedCompact.map((f) => f.direction).join(",") === "OUT,OUT,IN,IN,IN", "AI fallback cannot flatten the inbound half into outbound");
+const aiOnlyAllOutbound = convertFlights(compactParsed.flights.map((flight) => ({ ...flight, direction: "OUT" as const })), null);
+assert(aiOnlyAllOutbound.segments.map((s) => s.direction).join(",") === "OUT,OUT,IN,IN,IN", "Converter repairs AI-only all-OUT labels from the round-trip route/date sequence");
+assert(aiOnlyAllOutbound.segments.every((s) => s.bookingClass === "Z"), "Direction repair leaves all AI-path printed Z classes intact");
 const compactResult = convert(compactSabreText, null);
 assert(compactResult.outbound.includes("DL389Z03DECDTWPVGNN1") && compactResult.outbound.includes("DL6409Z04DECPVGCANNN1"), "Outbound chain contains only the first two compact GDS sells");
 assert(compactResult.inbound.includes("DL6551Z22DECCANPVGNN1") && compactResult.inbound.includes("DL1706Z22DECSEADTWNN1"), "Inbound chain contains the final three compact GDS sells");
+
+const chinaBangkokSabre = `1 CI 3 25DEC SFO TPE 1140P 545A¥2 77W 14.05 0 N  CABIN-BUSINESS
+2 CI 833 27DEC TPE BKK 700A 950A 32Q 3.50 0 N  CABIN-BUSINESS
+3 PG 905 27DEC BKK SAI 1120A 1240P AT7 1.20 0 N  CABIN-ECONOMY
+4 PG 906 31DEC SAI BKK 120P 245P AT7 1.25 0 N  CABIN-ECONOMY
+5 CI 836 31DEC BKK TPE 550P 1025P 32Q 3.35 0 N  CABIN-BUSINESS
+6 CI 4 31DEC TPE SFO 1145P 645P 77W 11.00 0 N  CABIN-BUSINESS
+<--additional-->
+1 CI 3D 25DEC
+2 CI 833D 27DEC
+3 PG 905Y 27DEC
+4 PG 906Y 31DEC
+5 CI 836J 31DEC
+6 CI 4J 31DEC`;
+const chinaBangkokResult = convert(chinaBangkokSabre, null);
+assert(chinaBangkokResult.segments.map((s) => `${s.airline} ${s.num}`).join(",") === "CI 3,CI 833,PG 905,PG 906,CI 836,CI 4", "China Airlines/Bangkok Airways Sabre itinerary keeps all six legs in source order");
+assert(chinaBangkokResult.segments.map((s) => s.direction).join(",") === "OUT,OUT,OUT,IN,IN,IN", "China Airlines/Bangkok Airways itinerary splits three outbound and three inbound");
+assert(chinaBangkokResult.segments.map((s) => s.bookingClass).join(",") === "D,D,Y,Y,J,J", "All six printed booking classes are retained");
+assert(chinaBangkokResult.itinerary === `1 CI 3 25DEC SFO TPE 1140P 545A¥2 77W 14.05 0 N  CABIN-BUSINESS
+2 CI 833 27DEC TPE BKK 700A 950A 32Q 3.50 0 N  CABIN-BUSINESS
+3 PG 905 27DEC BKK SAI 1120A 1240P AT7 1.20 0 N  CABIN-ECONOMY
+4 PG 906 31DEC SAI BKK 120P 245P AT7 1.25 0 N  CABIN-ECONOMY
+5 CI 836 31DEC BKK TPE 550P 1025P 32Q 3.35 0 N  CABIN-BUSINESS
+6 CI 4 31DEC TPE SFO 1145P 645P 77W 11.00 0 N  CABIN-BUSINESS
+
+<--additional-->
+1 CI 3D 25DEC
+2 CI 833D 27DEC
+3 PG 905Y 27DEC
+4 PG 906Y 31DEC
+5 CI 836J 31DEC
+6 CI 4J 31DEC`, "Sabre main itinerary and additional class lines round-trip exactly");
+assert(chinaBangkokResult.outbound === "0CI3D25DECSFOTPENN1§0CI833D27DECTPEBKKNN1§0PG905Y27DECBKKSAINN1", "China Airlines/Bangkok Airways outbound chain matches the supplied format");
+assert(chinaBangkokResult.inbound === "0PG906Y31DECSAIBKKNN1§0CI836J31DECBKKTPENN1§0CI4J31DECTPESFONN1", "China Airlines/Bangkok Airways return chain matches the supplied format");
+assert(chinaBangkokResult.individual.replace(/^\d+- /gm, "") === `0CI3D25DECSFOTPEGK1
+0CI833D27DECTPEBKKGK1
+0PG905Y27DECBKKSAIGK1
+0PG906Y31DECSAIBKKGK1
+0CI836J31DECBKKTPEGK1
+0CI4J31DECTPESFOGK1`, "Individual Copy entries match all six supplied clean sell commands");
+const bangkokAirwaysName = convert(`Bangkok Airways 905
+BKK → SAI
+Sun, Dec 27
+Departure 11:20 AM · Arrival 12:40 PM (1h 20m)
+ATR 72
+Economy (Y)`, null);
+assert(bangkokAirwaysName.segments[0]?.airline === "PG" && bangkokAirwaysName.segments[0]?.num === "905", "Bangkok Airways name resolves to IATA code PG in generic itinerary text");
 
 const expandedRoundTrip = `Detroit (DTW) to Guangzhou (CAN) on Thu, Dec 3 Long layover\nDetroit (DTW) to Shanghai (PVG) on Thu, Dec 3\n10:05 AM to 3:15 PM on Fri, Dec 4 (16h 10m)\nDelta 389\nAirbus A350\nBusiness (Z)\nLayover in PVG (6h 0m)\nShanghai (PVG) to Guangzhou (CAN) on Fri, Dec 4\n9:15 PM to 12:10 AM (2h 55m)\nDelta 6409 (operated by China Eastern)\nAirbus A321\nBusiness (Z)\nGuangzhou (CAN) to Detroit (DTW) on Tue, Dec 22\nGuangzhou (CAN) to Shanghai (PVG) on Tue, Dec 22\n1:00 PM to 3:00 PM (2h 0m)\nDelta 6551 (operated by Shanghai Airlines)\nBoeing 787\nBusiness (Z)\nLayover in PVG (2h 25m)\nShanghai (PVG) to Seattle (SEA) on Tue, Dec 22\n5:25 PM to 12:05 PM (10h 40m)\nDelta 280\nAirbus A350\nBusiness (Z)\nLayover in SEA (1h 25m)\nSeattle (SEA) to Detroit (DTW) on Tue, Dec 22\n1:30 PM to 8:50 PM on Tue, Dec 22 (4h 20m)\nDelta 1706\nBoeing 737\nFirst (Z)`;
 const expandedParsed = parseItineraryText(expandedRoundTrip);
@@ -379,6 +429,33 @@ const differentRoundTripCached = convert(differentRoundTrip, null);
 assert(differentRoundTripCached.segments.map((s) => s.direction).join(",") === "OUT,IN", "Stale AI directions cannot flatten another carrier's return trip");
 assert(differentRoundTripCached.segments.every((s) => s.bookingClass === "J"), "Another carrier's cached AI read preserves both source booking classes");
 clearLearned();
+
+// Existing browsers can contain v1 flight corrections written before the
+// provenance flags existed. Historically those could be AI guesses, so absence
+// of provenance must not make an old all-OUT answer authoritative.
+const savedWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+const legacyStorageValues = new Map<string, string>([
+  ["el3asool.learned.enabled.v1", "1"],
+  ["el3asool.learned.flights.v1", JSON.stringify([{
+    airline: "DL", num: "6551", origin: "CAN", dest: "PVG",
+    airlineOverride: "DL", numOverride: "6551", equip: "787", elapsed: 120,
+    cabin: "BUSINESS", bookingClass: "Z", direction: "OUT", arrDay: 1, updatedAt: 1,
+  }])],
+]);
+const legacyLocalStorage = {
+  getItem: (key: string) => legacyStorageValues.get(key) ?? null,
+  setItem: (key: string, value: string) => { legacyStorageValues.set(key, value); },
+  removeItem: (key: string) => { legacyStorageValues.delete(key); },
+};
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: { localStorage: legacyLocalStorage },
+});
+const legacyDirectionResult = convert(compactSabreText, null);
+assert(legacyDirectionResult.segments.map((s) => s.direction).join(",") === "OUT,OUT,IN,IN,IN", "Legacy provenance-free all-OUT cache cannot flatten the current Delta return");
+assert(legacyDirectionResult.segments[2]?.arrDay === 0, "Legacy provenance-free arrival-day guess cannot override the current parsed leg");
+if (savedWindowDescriptor) Object.defineProperty(globalThis, "window", savedWindowDescriptor);
+else Reflect.deleteProperty(globalThis, "window");
 
 console.log("=== Testing GDS Codeshare & Screenshot Scenarios ===");
 const dl8727Text = `1  DL*8727  Z 02MAR  LAX CDG  655P 250P¥1
