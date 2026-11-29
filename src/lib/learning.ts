@@ -597,10 +597,12 @@ export function applyLearned(segments: Segment[]): Segment[] {
         !aiBlocked("operatedBy") && corr.operatedBy !== undefined ? corr.operatedBy : s.operatedBy,
       // AI memory can be stale about whether a segment is inbound or crosses
       // midnight. The current conversion already has a direction/day offset
-      // (from source parsing or the current AI fallback), so only a human edit
-      // may override those values from a stored correction.
-      direction: (corr.directionFromAi ?? fromAi) ? s.direction : corr.direction || s.direction,
-      arrDay: (corr.arrDayFromAi ?? fromAi) ? s.arrDay : corr.arrDay ?? s.arrDay,
+      // (from source parsing or the current AI fallback), so only a correction
+      // explicitly marked as human may override those values. Older v1 records
+      // have no per-field provenance; treat that ambiguity as AI-derived rather
+      // than letting legacy all-outbound guesses override the current itinerary.
+      direction: corr.directionFromAi === false ? corr.direction : s.direction,
+      arrDay: corr.arrDayFromAi === false ? corr.arrDay : s.arrDay,
     };
   });
 }
