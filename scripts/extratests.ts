@@ -693,6 +693,7 @@ OPERATED BY: SINGAPORE AIRLINES`;
     { name: "Embraer 175", expected: "175" },
     { name: "Embraer 170", expected: "170" },
     { name: "Canadair RJ 900", expected: "900" },
+    { name: "Canadair RJ 700", expected: "CR7" },
     { name: "Bombardier Regional Jet 550", expected: "550" },
   ];
 

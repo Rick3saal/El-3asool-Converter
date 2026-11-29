@@ -33,6 +33,7 @@ export interface AircraftToken {
  *   Embraer 175 -> 175 (E75 on Air Canada)
  *   Embraer 170 -> 170 (E70 on Air Canada)
  *   Canadair RJ 900 -> 900
+ *   Canadair RJ 700 -> CR7
  *   Bombardier Regional Jet 550 -> 550
  */
 export function parseExplicitAircraftString(raw: string, airline?: string): string | null {
@@ -182,8 +183,8 @@ export function parseExplicitAircraftString(raw: string, airline?: string): stri
 
   // 19. Canadair / Bombardier / Regional Jet / CRJ
   if (/(?:Canadair|Bombardier)\s*RJ\s*-?\s*900|Regional\s*Jet\s*[- ]?900|\bCRJ\s*-?\s*900/i.test(s)) return "900";
-  if (/(?:Canadair|Bombardier)\s*Regional\s*Jet\s*[- ]?550|RJ\s*-?\s*550|\bCRJ\s*-?\s*550/i.test(s)) return "550";
-  if (/\bCRJ\s*-?\s*700/i.test(s)) return "CR7";
+  if (/(?:Canadair|Bombardier)\s*Regional\s*Jet\s*-?\s*550|RJ\s*-?\s*550|\bCRJ\s*-?\s*550/i.test(s)) return "550";
+  if (/(?:Canadair|Bombardier)\s*(?:RJ|Regional\s+Jet)\s*-?\s*700|\bCRJ\s*-?\s*700/i.test(s)) return "CR7";
   if (/\bCRJ\s*-?\s*200/i.test(s)) return "CR2";
   if (/\bCRJ\s*-?\s*1000/i.test(s)) return "CRK";
 
@@ -467,14 +468,14 @@ export function findAircraftTokens(text: string): AircraftToken[] {
   const regJet = /\b(?:Bombardier|Canadair|Mitsubishi)?\s*Regional\s*Jet\s*[- ]?(\d{3,4})?(?:\s+(?:Passenger|Pax))?\b/gi;
   regJet.lastIndex = 0;
   while ((m = regJet.exec(text)) !== null) {
-    push(m[1] ? m[1] : "CRJ", m[0], m.index, m.index + m[0].length);
+    push(parseExplicitAircraftString(m[0]) ?? (m[1] || "CRJ"), m[0], m.index, m.index + m[0].length);
   }
 
-  // 11. "Canadair RJ 900" / "Bombardier RJ 900" -> 900
+  // 11. "Canadair RJ 900" / "Bombardier RJ 700" -> equipment code
   const rjShort = /\b(?:Canadair|Bombardier|Mitsubishi)\s+RJ\s*-?\s*(\d{3,4})?(?:\s+(?:Passenger|Pax))?\b/gi;
   rjShort.lastIndex = 0;
   while ((m = rjShort.exec(text)) !== null) {
-    push(m[1] ? m[1] : "900", m[0], m.index, m.index + m[0].length);
+    push(parseExplicitAircraftString(m[0]) ?? (m[1] || "900"), m[0], m.index, m.index + m[0].length);
   }
 
   // 12. "Embraer Regional Jet 175"

@@ -401,6 +401,40 @@ ATR 72
 Economy (Y)`, null);
 assert(bangkokAirwaysName.segments[0]?.airline === "PG" && bangkokAirwaysName.segments[0]?.num === "905", "Bangkok Airways name resolves to IATA code PG in generic itinerary text");
 
+const skywestCrj700Card = `Midland (MAF) to Seoul (ICN) on Wed, Mar 3 Long layover Change of terminal Preferred class unavailable
+
+Midland (MAF) to Dallas/Fort Worth (DFW) on Wed, Mar 3
+7:00 AM to 8:30 AM (1h 30m)
+American 6206 (operated by Skywest Airlines As American Eagle)
+Canadair RJ 700
+First (D)
+Layover in DFW (2h 10m)
+
+Dallas/Fort Worth (DFW) to Seoul (ICN) on Wed, Mar 3
+10:40 AM to 4:45 PM on Thu, Mar 4 (15h 5m)
+American 281
+Boeing 787
+Business (D)
+
+Seoul (ICN) to Midland (MAF) on Sat, Mar 13 Change of terminal Overnight flight Preferred class unavailable
+
+Seoul (ICN) to Dallas/Fort Worth (DFW) on Sat, Mar 13
+6:50 PM to 4:55 PM on Sat, Mar 13 (13h 5m)
+American 280
+Boeing 787
+Business (D)
+Layover in DFW (1h 55m)
+
+Dallas/Fort Worth (DFW) to Midland (MAF) on Sat, Mar 13
+6:50 PM to 8:16 PM (1h 26m)
+American 4918 (operated by Skywest Airlines As American Eagle)
+Canadair RJ 700
+First (D)`;
+const skywestCrj700Result = convert(skywestCrj700Card, null);
+assert(skywestCrj700Result.segments.map((s) => s.equip).join(",") === "CR7,787,787,CR7", "Explicit Canadair RJ 700 and Boeing 787 aircraft are mapped locally on all four legs");
+assert(skywestCrj700Result.failedEquipmentFlights.length === 0 && !shouldAutoRunAi(skywestCrj700Result), "Explicit aircraft on the SkyWest card require no online lookup");
+assert(skywestCrj700Result.segments.map((s) => s.direction).join(",") === "OUT,OUT,IN,IN", "SkyWest MAF-DFW-ICN round trip retains its two-and-two direction split");
+
 const expandedRoundTrip = `Detroit (DTW) to Guangzhou (CAN) on Thu, Dec 3 Long layover\nDetroit (DTW) to Shanghai (PVG) on Thu, Dec 3\n10:05 AM to 3:15 PM on Fri, Dec 4 (16h 10m)\nDelta 389\nAirbus A350\nBusiness (Z)\nLayover in PVG (6h 0m)\nShanghai (PVG) to Guangzhou (CAN) on Fri, Dec 4\n9:15 PM to 12:10 AM (2h 55m)\nDelta 6409 (operated by China Eastern)\nAirbus A321\nBusiness (Z)\nGuangzhou (CAN) to Detroit (DTW) on Tue, Dec 22\nGuangzhou (CAN) to Shanghai (PVG) on Tue, Dec 22\n1:00 PM to 3:00 PM (2h 0m)\nDelta 6551 (operated by Shanghai Airlines)\nBoeing 787\nBusiness (Z)\nLayover in PVG (2h 25m)\nShanghai (PVG) to Seattle (SEA) on Tue, Dec 22\n5:25 PM to 12:05 PM (10h 40m)\nDelta 280\nAirbus A350\nBusiness (Z)\nLayover in SEA (1h 25m)\nSeattle (SEA) to Detroit (DTW) on Tue, Dec 22\n1:30 PM to 8:50 PM on Tue, Dec 22 (4h 20m)\nDelta 1706\nBoeing 737\nFirst (Z)`;
 const expandedParsed = parseItineraryText(expandedRoundTrip);
 assert(expandedParsed.flights.length === 5, "Expanded itinerary parses all five legs locally");
