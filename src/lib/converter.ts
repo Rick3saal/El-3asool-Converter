@@ -38,7 +38,11 @@ const DEFAULT_CLASS: Record<Cabin, string> = {
   ECONOMY: "Y",
 };
 
-export function convertToSabre(rawText: string, fallbackCabin: Cabin | null): ConverterResult {
+export function convertToSabre(
+  rawText: string,
+  fallbackCabin: Cabin | null,
+  passengerCount = 1
+): ConverterResult {
   const text = preprocessText(rawText);
   const parse = parsePreprocessedItinerary(text);
 
@@ -56,14 +60,16 @@ export function convertToSabre(rawText: string, fallbackCabin: Cabin | null): Co
             : `⚡ Reused AI-learned memory (${learned.summary}) for fields missing from the local parse.`,
         },
       ];
-      return convertFlights(mergeSourceFlights(parse.flights, learned.flights), fallbackCabin, [
-        ...parse.issues,
-        ...issues,
-      ]);
+      return convertFlights(
+        mergeSourceFlights(parse.flights, learned.flights),
+        fallbackCabin,
+        [...parse.issues, ...issues],
+        passengerCount
+      );
     }
   }
 
-  return convertFlights(parse.flights, fallbackCabin, parse.issues);
+  return convertFlights(parse.flights, fallbackCabin, parse.issues, passengerCount);
 }
 
 /**
@@ -157,7 +163,8 @@ export function mergeAiFallback(rawText: string, aiFlights: RawFlight[]): RawFli
 export function convertFlights(
   flights: RawFlight[],
   fallbackCabin: Cabin | null,
-  baseIssues: Issue[] = []
+  baseIssues: Issue[] = [],
+  passengerCount = 1
 ): ConverterResult {
   const issues: Issue[] = [...baseIssues];
   const missingCabinFlights: string[] = [];
@@ -395,7 +402,8 @@ export function convertFlights(
     missingCabinFlights,
     unknownClassQuestions,
     failedOperatorFlights,
-    failedEquipmentFlights
+    failedEquipmentFlights,
+    passengerCount
   );
 }
 
@@ -410,7 +418,8 @@ export function assembleFromSegments(
   missingCabinFlights: string[] = [],
   unknownClassQuestions: UnknownClassQuestion[] = [],
   failedOperatorFlights: string[] = [],
-  failedEquipmentFlights: string[] = []
+  failedEquipmentFlights: string[] = [],
+  passengerCount = 1
 ): ConverterResult {
   const outSegs = segments.filter((s) => s.direction === "OUT");
   const inSegs = segments.filter((s) => s.direction === "IN");
@@ -430,9 +439,9 @@ export function assembleFromSegments(
     addLines.push(additionalLine(n, s));
   }
 
-  const outLines = chainLines(outSegs);
-  const inLines = chainLines(inSegs);
-  const indLines = segsInOrder.map((s) => sellEntry(s, "GK1"));
+  const outLines = chainLines(outSegs, passengerCount);
+  const inLines = chainLines(inSegs, passengerCount);
+  const indLines = segsInOrder.map((s) => sellEntry(s, "GK", passengerCount));
 
   const itinerary =
     mainLines.length > 0
@@ -444,7 +453,7 @@ export function assembleFromSegments(
   // starts after the "N- " prefix.
   const individual = indLines.map((line, i) => `${i + 1}- ${line}`).join("\n");
 
-  const internal = validateOutput(segments, outSegs, inSegs, indLines, mainLines, addLines);
+  const internal = validateOutput(segments, outSegs, inSegs, indLines, mainLines, addLines, passengerCount);
   for (const v of internal) issues.push(v);
 
   return {

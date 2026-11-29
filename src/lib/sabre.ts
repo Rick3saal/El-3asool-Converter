@@ -4,8 +4,8 @@
  * Format rules enforced here:
  *  - main itinerary: NO booking class, EXACTLY two spaces before CABIN-
  *  - <--additional--> carries booking class
- *  - outbound/inbound chained sell entries use NN1 after EVERY segment
- *  - individual sell entries use GK1
+ *  - outbound/inbound chained sell entries use NN plus the selected passenger count
+ *  - individual sell entries use GK plus the selected passenger count
  *  - sell entries contain NO spaces; airport code stays intact before status
  *    (CAN + NN1 = CANNN1, never CANN1)
  *  - max 3 segments per chained line
@@ -106,19 +106,25 @@ export function additionalLine(n: number, s: Segment): string {
   return `${n} ${s.airline} ${s.num}${s.bookingClass} ${dateStr(s.date.day, s.date.month, s.date.raw)}`;
 }
 
-export function sellEntry(s: Segment, status: "NN1" | "GK1"): string {
+export function normalizePassengerCount(passengerCount = 1): number {
+  if (!Number.isFinite(passengerCount)) return 1;
+  return Math.min(9, Math.max(1, Math.floor(passengerCount)));
+}
+
+export function sellEntry(s: Segment, status: "NN" | "GK", passengerCount = 1): string {
+  const count = normalizePassengerCount(passengerCount);
   return (
     `0${s.airline}${s.num}${s.bookingClass}${dateStr(s.date.day, s.date.month, s.date.raw)}` +
-    `${s.origin}${s.dest}${status}`
+    `${s.origin}${s.dest}${status}${count}`
   );
 }
 
-/** chain at most 3 per line, every segment carries its own NN1 */
-export function chainLines(segments: Segment[]): string[] {
+/** chain at most 3 per line, every segment carries NN followed by party size */
+export function chainLines(segments: Segment[], passengerCount = 1): string[] {
   const lines: string[] = [];
   for (let i = 0; i < segments.length; i += 3) {
     const chunk = segments.slice(i, i + 3);
-    lines.push(chunk.map((s) => sellEntry(s, "NN1")).join("§"));
+    lines.push(chunk.map((s) => sellEntry(s, "NN", passengerCount)).join("§"));
   }
   return lines;
 }
@@ -130,7 +136,16 @@ export function operatedByLine(s: Segment): string | null {
 }
 
 /** Validate every produced string against the hard rules. */
-export function validateOutput(segments: Segment[], out: Segment[], inn: Segment[], indLines: string[], mainLines: string[], addLines: string[]): Issue[] {
+export function validateOutput(
+  segments: Segment[],
+  out: Segment[],
+  inn: Segment[],
+  indLines: string[],
+  mainLines: string[],
+  addLines: string[],
+  passengerCount = 1
+): Issue[] {
+  const count = normalizePassengerCount(passengerCount);
   const issues: Issue[] = [];
   const all = [...out, ...inn];
   const n = segments.length;
@@ -142,10 +157,10 @@ export function validateOutput(segments: Segment[], out: Segment[], inn: Segment
   for (const s of all) {
     if (!/^[A-Z]{3}$/.test(s.origin)) issues.push({ level: "error", text: `Internal: origin ${s.origin} invalid.` });
     if (!/^[A-Z]{3}$/.test(s.dest)) issues.push({ level: "error", text: `Internal: dest ${s.dest} invalid.` });
-    const nn = sellEntry(s, "NN1");
-    const gk = sellEntry(s, "GK1");
-    if (!nn.endsWith(s.dest + "NN1")) issues.push({ level: "error", text: `Internal: airport truncated in ${nn}` });
-    if (!gk.endsWith(s.dest + "GK1")) issues.push({ level: "error", text: `Internal: airport truncated in ${gk}` });
+    const nn = sellEntry(s, "NN", count);
+    const gk = sellEntry(s, "GK", count);
+    if (!nn.endsWith(`${s.dest}NN${count}`)) issues.push({ level: "error", text: `Internal: airport truncated in ${nn}` });
+    if (!gk.endsWith(`${s.dest}GK${count}`)) issues.push({ level: "error", text: `Internal: airport truncated in ${gk}` });
     if (/\s/.test(nn) || /\s/.test(gk)) issues.push({ level: "error", text: "Internal: space in sell entry." });
   }
   // main itinerary lines only (operated-by notes start with "*")
@@ -165,19 +180,19 @@ export function validateOutput(segments: Segment[], out: Segment[], inn: Segment
     const num = parseInt(addLines[i], 10);
     if (num !== i + 1) issues.push({ level: "error", text: "Internal: additional numbering not continuous." });
   }
-  // individual: one GK1 per segment, all segments present
+  // individual: one GK<count> per segment, all segments present
   if (indLines.length !== n) issues.push({ level: "error", text: "Internal: individual count mismatch." });
   for (const l of indLines) {
-    if (!l.endsWith("GK1")) issues.push({ level: "error", text: "Internal: individual not GK1." });
+    if (!l.endsWith(`GK${count}`)) issues.push({ level: "error", text: `Internal: individual not GK${count}.` });
   }
-  // chained lines ≤ 3 entries and each NN1
+  // chained lines ≤ 3 entries and each NN<count>
   for (const dir of [out, inn]) {
-    const chains = chainLines(dir);
+    const chains = chainLines(dir, count);
     for (const c of chains) {
       const parts = c.split("§");
       if (parts.length > 3) issues.push({ level: "error", text: "Internal: chain > 3 segments." });
       for (const p of parts) {
-        if (!p.endsWith("NN1")) issues.push({ level: "error", text: "Internal: chained entry missing NN1." });
+        if (!p.endsWith(`NN${count}`)) issues.push({ level: "error", text: `Internal: chained entry missing NN${count}.` });
       }
     }
   }

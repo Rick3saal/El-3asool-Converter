@@ -393,6 +393,10 @@ assert(chinaBangkokResult.individual.replace(/^\d+- /gm, "") === `0CI3D25DECSFOT
 0PG906Y31DECSAIBKKGK1
 0CI836J31DECBKKTPEGK1
 0CI4J31DECTPESFOGK1`, "Individual Copy entries match all six supplied clean sell commands");
+const twoPassengerChinaBangkok = convert(chinaBangkokSabre, null, 2);
+assert(twoPassengerChinaBangkok.outbound.includes("BKKSAINN2") && twoPassengerChinaBangkok.inbound.includes("TPESFONN2"), "Passenger count 2 is appended to every outbound and return NN sell");
+assert(twoPassengerChinaBangkok.individual.replace(/^\d+- /gm, "").split("\n").every((line) => line.endsWith("GK2")), "Passenger count 2 is appended to every clean individual GK sell");
+assert(!twoPassengerChinaBangkok.issues.some((issue) => issue.text.startsWith("Internal:")), "Passenger-count sell suffixes pass output validation");
 const bangkokAirwaysName = convert(`Bangkok Airways 905
 BKK → SAI
 Sun, Dec 27

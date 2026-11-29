@@ -209,9 +209,9 @@ type DensityId = (typeof DENSITY_STEPS)[number]["id"];
 const OUT_TABS: Array<{ id: OutTab; label: string; hint: string }> = [
   { id: "all", label: "All", hint: "Everything at once — itinerary, chains and sell entries" },
   { id: "itinerary", label: "Itinerary", hint: "The main entry (with its <--additional--> block)" },
-  { id: "outbound", label: "Outbound", hint: "Outbound NN1 chain" },
-  { id: "inbound", label: "Inbound", hint: "Inbound NN1 chain" },
-  { id: "individual", label: "Individual", hint: "One GK1 sell entry per flight" },
+  { id: "outbound", label: "Outbound", hint: "Outbound NN chain" },
+  { id: "inbound", label: "Inbound", hint: "Inbound NN chain" },
+  { id: "individual", label: "Individual", hint: "One GK sell entry per flight" },
 ];
 
 interface ViewPrefs {
@@ -613,6 +613,9 @@ export default function App() {
   const [ocrProgress, setOcrProgress] = useState(0);
   const [ocrError, setOcrError] = useState("");
   const [fallbackCabin, setFallbackCabin] = useState<Cabin | null>(null);
+  const [passengerCount, setPassengerCount] = useState(1);
+  const passengerCountRef = useRef(passengerCount);
+  passengerCountRef.current = passengerCount;
   const [result, setResult] = useState<ConverterResult | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [pasteHint, setPasteHint] = useState("");
@@ -655,14 +658,14 @@ export default function App() {
 
   /* ---------- conversion (300ms debounce, cached) ---------- */
   const convert = useCallback((raw: string, cabin: Cabin | null): ConverterResult => {
-    const key = `${cabin ?? "·"}::${raw}`;
+    const key = `${cabin ?? "·"}::pax${passengerCount}::${raw}`;
     const hit = cacheRef.current.get(key);
     if (hit) return hit;
-    const out = convertToSabre(raw, cabin);
+    const out = convertToSabre(raw, cabin, passengerCount);
     if (cacheRef.current.size > 60) cacheRef.current.clear();
     cacheRef.current.set(key, out);
     return out;
-  }, []);
+  }, [passengerCount]);
 
   useEffect(() => {
     if (!text.trim()) {
@@ -707,7 +710,7 @@ export default function App() {
     const unresolvedCabins = result.segments.filter(isUnresolvedCabin);
     if (missingAircraft.length === 0 && unresolvedCabins.length === 0) return;
     if (!ai.enabled || !ai.apiKey || !ai.searchOnline) return;
-    const key = `${text}::${fallbackCabin ?? "·"}::${ai.model}`;
+    const key = `${text}::${fallbackCabin ?? "·"}::pax${passengerCount}::${ai.model}`;
     if (enrichedKeyRef.current === key) return; // already attempted for this input
     let cancelled = false;
     setEnrichBusy(true);
@@ -797,7 +800,8 @@ export default function App() {
           result.missingCabinFlights,
           nextQuestions,
           result.failedOperatorFlights,
-          nextFailedEquipment
+          nextFailedEquipment,
+          passengerCount
         );
         enrichedKeyRef.current = key;
         setResult(next);
@@ -825,7 +829,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [result, ai, text, fallbackCabin, learningOn]);
+  }, [result, ai, text, fallbackCabin, learningOn, passengerCount]);
 
   /* ---- live result: edited segments re-enter the SAME formatter/validator ---- */
   const liveResult: ConverterResult | null = useMemo(() => {
@@ -838,8 +842,16 @@ export default function App() {
     // re-validate the EDITED output; stale internal checks from the original
     // parse are replaced by fresh ones, parse-time notes are kept.
     const carriedIssues = result.issues.filter((i) => !i.text.startsWith("Internal:"));
-    return assembleFromSegments(edited, carriedIssues, result.missingCabinFlights);
-  }, [result, edited]);
+    return assembleFromSegments(
+      edited,
+      carriedIssues,
+      result.missingCabinFlights,
+      result.unknownClassQuestions,
+      result.failedOperatorFlights,
+      result.failedEquipmentFlights,
+      passengerCount
+    );
+  }, [result, edited, passengerCount]);
 
   const editedCount = useMemo(() => {
     if (!result || !edited) return 0;
@@ -943,7 +955,7 @@ export default function App() {
         // prevents journey-summary clocks (e.g. Swiss 5:30 PM) replacing a
         // leg's printed arrival (AI 2409 8:50 AM).
         const flights = mergeAiFallback(rawText, extractedFlights);
-        const out = convertFlights(flights, fallbackCabin);
+        const out = convertFlights(flights, fallbackCabin, [], passengerCountRef.current);
         setResult(out);
 
         // Auto-learn when learning is enabled so the user never needs AI again for this flight!
@@ -1232,6 +1244,25 @@ export default function App() {
       >
         🧭 AI Assist{ai.enabled && ai.apiKey ? " · on" : ""}
       </button>
+      <label
+        className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11.5px] font-semibold text-slate-300"
+        title="Number of passengers — updates the NN and GK sell quantities (1–9)"
+      >
+        <span>PAX</span>
+        <input
+          aria-label="Number of passengers"
+          type="number"
+          min={1}
+          max={9}
+          step={1}
+          value={passengerCount}
+          onChange={(event) => {
+            const value = Number(event.currentTarget.value);
+            setPassengerCount(Number.isFinite(value) ? Math.min(9, Math.max(1, Math.floor(value))) : 1);
+          }}
+          className="w-9 border-0 bg-transparent text-center tabular-nums text-white outline-none"
+        />
+      </label>
       <button
         type="button"
         onClick={readClipboardImage}
@@ -1835,7 +1866,7 @@ export default function App() {
                     {showCard("outbound") && (
                       <OutputCard
                         title="OUTBOUND"
-                        titleAttr="Outbound chain — every flight carries its own NN1"
+                        titleAttr={`Outbound chain — every flight carries its own NN${passengerCount}`}
                         text={liveResult.outbound}
                         emptyText="No outbound flights."
                         copied={copied === "out"}
@@ -1848,7 +1879,7 @@ export default function App() {
                     {showCard("inbound") && (
                       <OutputCard
                         title="INBOUND"
-                        titleAttr="Inbound chain — every flight carries its own NN1"
+                        titleAttr={`Inbound chain — every flight carries its own NN${passengerCount}`}
                         text={liveResult.inbound}
                         emptyText="No inbound flights."
                         copied={copied === "in"}
@@ -1864,7 +1895,7 @@ export default function App() {
                 {showCard("individual") && (
                   <OutputCard
                     title="INDIVIDUAL"
-                    titleAttr="One GK1 sell entry per flight. The leading N- is list numbering, not part of the Sabre command."
+                    titleAttr={`One GK${passengerCount} sell entry per flight. The leading N- is list numbering, not part of the Sabre command.`}
                     text={liveResult.individual}
                     emptyText="—"
                     copied={copied === "ind"}
