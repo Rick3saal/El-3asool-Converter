@@ -21,6 +21,15 @@ assert(!shouldPrintOperatedBy("AF", "Air France"), "AF and Air France are same c
 assert(!shouldPrintOperatedBy("LX", "Swiss"), "LX and Swiss are same carrier");
 assert(!shouldPrintOperatedBy("LX", "SWISS INTERNATIONAL AIR LINES"), "LX and Swiss International Air Lines are same carrier");
 
+// A single, status-free itinerary row still contains enough information to
+// build a sell; an unfamiliar carrier code must not make the parser return zero flights.
+const nmSingleRow = convert("3 NM 179 D 23MAR BOB PPT 645P 735P", null);
+assert(nmSingleRow.segments.length === 1, "Single NM 179 Sabre row is recognized locally");
+assert(nmSingleRow.segments[0]?.origin === "BOB" && nmSingleRow.segments[0]?.dest === "PPT", "NM row preserves its separated airport pair");
+assert(nmSingleRow.outbound === "0NM179D23MARBOBPPTNN1" && nmSingleRow.inbound === "", "Single NM row yields a one-way sell despite missing equipment");
+assert(nmSingleRow.individual.includes("0NM179D23MARBOBPPTGK1"), "Single NM row yields its Individual sell");
+assert(nmSingleRow.segments[0]?.equip === "---" && shouldAutoRunAi(nmSingleRow), "Missing NM equipment stays explicit and may use the configured lookup fallback");
+
 // A carrier label immediately followed by a clock must not be parsed as a
 // flight number (e.g. OCR text: "+ Swiss 4:50 AM"). Leg route rows remain the
 // only route evidence until the AI can resolve the missing scheduled numbers.

@@ -1597,12 +1597,12 @@ export default function App() {
                   <input
                     className={inputCls}
                     value={ai.fallbackModels ?? ""}
-                    placeholder="comma separated — tried automatically if the main model is overloaded"
+                    placeholder="comma separated — tried if the main model is unavailable or overloaded"
                     onChange={(e) => updateAi({ fallbackModels: e.target.value })}
                   />
                   <p className="mt-1 text-[10.5px] text-amber-200/50">
-                    On a busy model (HTTP 503) the request is retried with backoff, then these models are tried
-                    in order before AI Assist reports itself temporarily unavailable.
+                    Unavailable models (HTTP 404) are skipped. Busy models (HTTP 503) are retried with backoff,
+                    then these fallbacks are tried in order. Invalid requests (HTTP 400) show the provider response.
                   </p>
                 </div>
                 {ai.provider === "custom" && (
