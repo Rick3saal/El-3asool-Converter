@@ -1310,6 +1310,10 @@ function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
       if (known) {
         if (!w.operatedBy) w.operatedBy = known.operator;
         if ((!w.equip || w.equip === "---") && known.equip) w.equip = known.equip;
+        if (w.elapsed === undefined && known.elapsed !== undefined) {
+          w.elapsed = known.elapsed;
+          w.elapsedExplicit = true;
+        }
       }
     }
 

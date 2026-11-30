@@ -15,6 +15,8 @@ export interface KnownFlight {
   dest?: string;
   operator: string;
   equip?: string;
+  /** User-supplied scheduled elapsed minutes, used when source rows omit duration. */
+  elapsed?: number;
 }
 
 export const KNOWN_FLIGHTS: KnownFlight[] = [
@@ -149,6 +151,15 @@ export const KNOWN_FLIGHTS: KnownFlight[] = [
   { airline: "EK", flightNumber: "566", origin: "DXB", dest: "BLR", operator: "EMIRATES", equip: "77W" },
   { airline: "EK", flightNumber: "567", origin: "BLR", dest: "DXB", operator: "EMIRATES", equip: "77W" },
   { airline: "EK", flightNumber: "213", origin: "DXB", dest: "MIA", operator: "EMIRATES", equip: "77L" },
+  // User-supplied schedule values from the SFO–DOH–ZNZ–ARK screenshot.
+  // These exact flight/date examples provide local aircraft/duration data when
+  // a compact Sabre row omits them; equipment can still vary on other dates.
+  { airline: "QR", flightNumber: "738", origin: "SFO", dest: "DOH", operator: "QATAR AIRWAYS", equip: "350", elapsed: 925 },
+  { airline: "QR", flightNumber: "1487", origin: "DOH", dest: "ZNZ", operator: "QATAR AIRWAYS", equip: "787", elapsed: 325 },
+  { airline: "TC", flightNumber: "136", origin: "ZNZ", dest: "ARK", operator: "AIR TANZANIA", equip: "DH8", elapsed: 70 },
+  { airline: "TC", flightNumber: "145", origin: "ARK", dest: "ZNZ", operator: "AIR TANZANIA", equip: "DH8", elapsed: 60 },
+  { airline: "QR", flightNumber: "1488", origin: "ZNZ", dest: "DOH", operator: "QATAR AIRWAYS", equip: "787", elapsed: 335 },
+  { airline: "QR", flightNumber: "737", origin: "DOH", dest: "SFO", operator: "QATAR AIRWAYS", equip: "350", elapsed: 995 },
 ];
 
 export interface FleetRouteGuess {

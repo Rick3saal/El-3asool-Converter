@@ -225,9 +225,9 @@ First (D)`;
   const expectedSells = `1- 0AA1627D22DECSANCLTGK1
 2- 0EY16D23DECCLTAUHGK1
 3- 0EY216D24DECAUHDELGK1
-4- 0EY217C5JANDELAUHGK1
-5- 0EY15C6JANAUHCLTGK1
-6- 0AA1740D6JANCLTSANGK1`;
+4- 0EY217C05JANDELAUHGK1
+5- 0EY15C06JANAUHCLTGK1
+6- 0AA1740D06JANCLTSANGK1`;
   for (const [name, source] of Object.entries(variants)) {
     const r = convert(source);
     check(`${name}: all six sell entries keep their own letter`, r.individual === expectedSells, r.individual);
@@ -443,7 +443,7 @@ Business (J)
 Nonstop · 10 hr 40 min`;
   check("classic block is NOT hijacked by Style C", !isGoogleFlightsStyleC(classic));
   const rc = convert(classic);
-  check("classic block still converts", rc.itinerary.includes("1 MS 988 4NOV JFK CAI 1040P 1120A¥1 789"), rc.itinerary);
+  check("classic block still converts", rc.itinerary.includes("1 MS 988 04NOV JFK CAI 1040P 1120A¥1 789"), rc.itinerary);
 
   // Sabre fast path untouched
   const sabre = `1 BA 085 31DEC LHR EWR 1040A 150P 777 8.10 0 N  CABIN-BUSINESS`;

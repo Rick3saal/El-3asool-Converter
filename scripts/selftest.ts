@@ -125,17 +125,17 @@ Boeing 737`;
   check(
     "itinerary + additional",
     r.itinerary,
-    `1 AA 2509 5DEC CLT ORD 254P 410P 73H 2.16 0 N  CABIN-FIRST
-2 JU 507 5DEC ORD BEG 530P 1020A¥1 332 9.50 0 N  CABIN-BUSINESS
-3 JU 142 6DEC BEG BUD 130P 240P ATR 1.10 0 N  CABIN-ECONOMY
+    `1 AA 2509 05DEC CLT ORD 254P 410P 73H 2.16 0 N  CABIN-FIRST
+2 JU 507 05DEC ORD BEG 530P 1020A¥1 332 9.50 0 N  CABIN-BUSINESS
+3 JU 142 06DEC BEG BUD 130P 240P ATR 1.10 0 N  CABIN-ECONOMY
 4 JU 143 10DEC BUD BEG 310P 415P ATR 1.05 0 N  CABIN-ECONOMY
 5 JU 506 11DEC BEG ORD 1045A 245P 332 11.00 0 N  CABIN-BUSINESS
 6 AA 864 11DEC ORD CLT 445P 757P 73H 2.12 0 N  CABIN-FIRST
 
 <--additional-->
-1 AA 2509I 5DEC
-2 JU 507W 5DEC
-3 JU 142K 6DEC
+1 AA 2509I 05DEC
+2 JU 507W 05DEC
+3 JU 142K 06DEC
 4 JU 143K 10DEC
 5 JU 506W 11DEC
 6 AA 864I 11DEC`
@@ -143,7 +143,7 @@ Boeing 737`;
   check(
     "outbound",
     r.outbound,
-    "0AA2509I5DECCLTORDNN1§0JU507W5DECORDBEGNN1§0JU142K6DECBEGBUDNN1"
+    "0AA2509I05DECCLTORDNN1§0JU507W05DECORDBEGNN1§0JU142K06DECBEGBUDNN1"
   );
   check(
     "inbound",
@@ -153,9 +153,9 @@ Boeing 737`;
   check(
     "individual",
     r.individual,
-    `1- 0AA2509I5DECCLTORDGK1
-2- 0JU507W5DECORDBEGGK1
-3- 0JU142K6DECBEGBUDGK1
+    `1- 0AA2509I05DECCLTORDGK1
+2- 0JU507W05DECORDBEGGK1
+3- 0JU142K06DECBEGBUDGK1
 4- 0JU143K10DECBUDBEGGK1
 5- 0JU506W11DECBEGORDGK1
 6- 0AA864I11DECORDCLTGK1`
@@ -250,11 +250,11 @@ Business`;
   checkTrue("exactly one segment", r.segments.length === 1, `got ${r.segments.length}`);
   checkTrue(
     "segment is MS 988 JFK->CAI, equip 789, class J, ¥1",
-    r.itinerary.startsWith("1 MS 988 4NOV JFK CAI 500P 810A¥1 789 "),
+    r.itinerary.startsWith("1 MS 988 04NOV JFK CAI 500P 810A¥1 789 "),
     r.itinerary
   );
   checkTrue("no phantom BO/787 segment", !/BO 787/.test(r.itinerary));
-  checkTrue("default business class J", r.outbound === "0MS988J4NOVJFKCAINN1", r.outbound);
+  checkTrue("default business class J", r.outbound === "0MS988J04NOVJFKCAINN1", r.outbound);
 }
 
 /* ============ SPEC 19 — CANNN1 / CANGK1 ============ */
@@ -267,8 +267,8 @@ Departure 2:00 PM · Arrival 4:30 PM
 Economy (G)
 Duration: 2 hr 30 min`;
   const r = convert(input);
-  checkTrue("NN1 has CANNN1", r.outbound.includes("0CZ328G5JANCANBKKNN1"), r.outbound);
-  checkTrue("GK1 has CANGK1", r.individual.includes("0CZ328G5JANCANBKKGK1"), r.individual);
+  checkTrue("NN1 has CANNN1", r.outbound.includes("0CZ328G05JANCANBKKNN1"), r.outbound);
+  checkTrue("GK1 has CANGK1", r.individual.includes("0CZ328G05JANCANBKKGK1"), r.individual);
   checkTrue("never CANN1", !r.outbound.includes("CANN1") && !r.individual.includes("CANN1"));
   const input2 = input.replace("Guangzhou (CAN) → Bangkok (BKK)", "Bangkok (BKK) → Guangzhou (CAN)");
   const r2 = convert(input2);
@@ -298,12 +298,12 @@ Duration: 7 hr 55 min`;
   checkTrue("two segments", r.segments.length === 2, `got ${r.segments.length}`);
   checkTrue(
     "seg1 AA 100 with own elapsed 1.05 (not layover 1 hr 20 min)",
-    r.itinerary.includes("1 AA 100 4NOV JFK ORD 800A 905A ") && r.itinerary.includes("1.05 0 N"),
+    r.itinerary.includes("1 AA 100 04NOV JFK ORD 800A 905A ") && r.itinerary.includes("1.05 0 N"),
     r.itinerary
   );
   checkTrue(
     "seg2 BA 200 with elapsed 7.55",
-    r.itinerary.includes("2 BA 200 4NOV ORD LHR 1035A 1030P ") && r.itinerary.includes("7.55 0 N"),
+    r.itinerary.includes("2 BA 200 04NOV ORD LHR 1035A 1030P ") && r.itinerary.includes("7.55 0 N"),
     r.itinerary
   );
 }
@@ -323,7 +323,7 @@ Boeing 787-9 Dreamliner`;
   checkTrue("one segment only", r.segments.length === 1, `got ${r.segments.length}`);
   checkTrue(
     "single segment JFK -> DEL",
-    r.itinerary.includes("1 MS 988 4NOV JFK DEL 1120P 830A¥1 789"),
+    r.itinerary.includes("1 MS 988 04NOV JFK DEL 1120P 830A¥1 789"),
     r.itinerary
   );
 }
@@ -343,10 +343,10 @@ Wed, Dec 30
 Departure 2:00 PM · Arrival 7:30 PM
 Business`;
   const r = convert(input);
-  checkTrue("seg1 4NOV", r.itinerary.includes("1 MS 988 4NOV EWR CAI"), r.itinerary);
+  checkTrue("seg1 04NOV", r.itinerary.includes("1 MS 988 04NOV EWR CAI"), r.itinerary);
   checkTrue("seg2 30DEC", r.itinerary.includes("2 MS 987 30DEC CAI EWR"), r.itinerary);
-  checkTrue("no date bleed", !r.itinerary.includes("MS 987 4NOV") && !r.itinerary.includes("MS 988 30DEC"));
-  checkTrue("seg1 outbound NN1", r.outbound.includes("0MS988J4NOVEWRCAINN1"), r.outbound);
+  checkTrue("no date bleed", !r.itinerary.includes("MS 987 04NOV") && !r.itinerary.includes("MS 988 30DEC"));
+  checkTrue("seg1 outbound NN1", r.outbound.includes("0MS988J04NOVEWRCAINN1"), r.outbound);
   checkTrue("seg2 inbound NN1", r.inbound.includes("0MS987J30DECCAIEWRNN1"), r.inbound);
 }
 
@@ -412,10 +412,10 @@ Duration: 1 hr 30 min`;
   const outLines = r.outbound.split("\n");
   checkTrue(
     "first chain line has 3 entries each with NN1",
-    outLines[0] === "0AA100I5DECJFKORDNN1§0AA200I5DECORDDFWNN1§0AA300I5DECDFWLAXNN1",
+    outLines[0] === "0AA100I05DECJFKORDNN1§0AA200I05DECORDDFWNN1§0AA300I05DECDFWLAXNN1",
     r.outbound
   );
-  checkTrue("fourth outbound on its own NN1 line", outLines[1] === "0AA400I5DECLAXHNLNN1", r.outbound);
+  checkTrue("fourth outbound on its own NN1 line", outLines[1] === "0AA400I05DECLAXHNLNN1", r.outbound);
   checkTrue("inbound single NN1", r.inbound === "0AA401I10DECHNLLAXNN1", r.inbound);
   checkTrue("individual still lists all with GK1", r.individual.split("\n").length === 5 && r.individual.split("\n").every((l) => l.endsWith("GK1")));
 }
@@ -452,23 +452,23 @@ Duration: 8 hr 10 min`
 /* ============ spec 44-style already-Sabre text (fast path) ============ */
 {
   console.log("\n[Fast path] Sabre text re-parse");
-  const sabreText = `1 AA 2509 5DEC CLT ORD 254P 410P 73H 2.16 0 N  CABIN-FIRST
-2 JU 507 5DEC ORD BEG 530P 1020A¥1 332 9.50 0 N  CABIN-BUSINESS
-3 JU 142 6DEC BEG BUD 130P 240P ATR 1.10 0 N  CABIN-ECONOMY
+  const sabreText = `1 AA 2509 05DEC CLT ORD 254P 410P 73H 2.16 0 N  CABIN-FIRST
+2 JU 507 05DEC ORD BEG 530P 1020A¥1 332 9.50 0 N  CABIN-BUSINESS
+3 JU 142 06DEC BEG BUD 130P 240P ATR 1.10 0 N  CABIN-ECONOMY
 4 JU 143 10DEC BUD BEG 310P 415P ATR 1.05 0 N  CABIN-ECONOMY
 5 JU 506 11DEC BEG ORD 1045A 245P 332 11.00 0 N  CABIN-BUSINESS
 6 AA 864 11DEC ORD CLT 445P 757P 73H 2.12 0 N  CABIN-FIRST
 
 <--additional-->
-1 AA 2509I 5DEC
-2 JU 507W 5DEC
-3 JU 142K 6DEC
+1 AA 2509I 05DEC
+2 JU 507W 05DEC
+3 JU 142K 06DEC
 4 JU 143K 10DEC
 5 JU 506W 11DEC
 6 AA 864I 11DEC`;
   const r = convert(sabreText);
   checkTrue("6 segments parsed", r.segments.length === 6, `got ${r.segments.length}`);
-  checkTrue("classes restored from additional", r.individual.includes("0JU142K6DECBEGBUDGK1") && r.individual.includes("0AA2509I5DECCLTORDGK1"), r.individual);
+  checkTrue("classes restored from additional", r.individual.includes("0JU142K06DECBEGBUDGK1") && r.individual.includes("0AA2509I05DECCLTORDGK1"), r.individual);
   checkTrue("direction grouping preserved", r.outbound.includes("§") && r.inbound.includes("§"));
 }
 
@@ -530,7 +530,7 @@ Duration: 1 hr 10 min`
   );
   checkTrue(
     "seg1 530P/1020A¥1, seg2 130P/240P",
-    r.itinerary.includes("1 JU 507 5DEC ORD BEG 530P 1020A¥1") && r.itinerary.includes("2 JU 142 6DEC BEG BUD 130P 240P"),
+    r.itinerary.includes("1 JU 507 05DEC ORD BEG 530P 1020A¥1") && r.itinerary.includes("2 JU 142 06DEC BEG BUD 130P 240P"),
     r.itinerary
   );
 }
@@ -546,7 +546,7 @@ Departure 8:00 AM · Arrival 1:30 PM
 Business (J)
 Duration: 13 hr 30 min`
   );
-  checkTrue("single outbound, no inbound", r.outbound === "0QR701J5DECDOHJFKNN1" && r.inbound === "", r.outbound + " || " + r.inbound);
+  checkTrue("single outbound, no inbound", r.outbound === "0QR701J05DECDOHJFKNN1" && r.inbound === "", r.outbound + " || " + r.inbound);
 }
 
 /* ============ Style B heading split — JFK-DEL-AMD / AMD-BOM-JFK (2+2) ============ */
@@ -647,7 +647,7 @@ Business (I)`;
   check(
     "inbound 3: BA7048 + BA142 + BA175",
     r.inbound,
-    "0BA7048L1MARAMDDELNN1§0BA142I2MARDELLHRNN1§0BA175I2MARLHRJFKNN1"
+    "0BA7048L01MARAMDDELNN1§0BA142I02MARDELLHRNN1§0BA175I02MARLHRJFKNN1"
   );
 }
 

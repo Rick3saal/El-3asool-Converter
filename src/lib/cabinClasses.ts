@@ -38,6 +38,10 @@ export const CONFIRMED_CABIN_CLASSES: Record<string, Record<string, Cabin>> = {
     I: "BUSINESS",
     O: "BUSINESS",
   },
+  // Qatar Airways P is a Business booking class for the supplied itinerary.
+  QR: {
+    P: "BUSINESS",
+  },
   // British Airways confirmed booking classes (T, W, E, Z = World Traveller Plus / Premium Economy)
   BA: {
     F: "FIRST",
