@@ -91,7 +91,7 @@ export function elapsedStr(minutes: number): string {
 
 export function dateStr(day: number, month: number, raw?: string): string {
   if (raw && /^\d{2}[A-Z]{3}$/i.test(raw)) return raw.toUpperCase();
-  return `${day}${month3(month)}`;
+  return `${String(day).padStart(2, "0")}${month3(month)}`;
 }
 
 export function mainItineraryLine(n: number, s: Segment): string {

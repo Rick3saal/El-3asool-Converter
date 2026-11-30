@@ -294,14 +294,17 @@ export function convertFlights(
       });
     }
 
-    const elapsed = resolveElapsed(f.origin!, f.dest!, f.dep!, f.arr!, f.elapsed, f.date?.month);
+    const exactFlight = lookupKnownFlight(f.airline, f.number, f.origin, f.dest);
+    const elapsed = resolveElapsed(
+      f.origin!, f.dest!, f.dep!, f.arr!, f.elapsed ?? exactFlight?.elapsed, f.date?.month
+    );
 
     /* Equipment lookup */
     const directEquip = (f.equip && f.equip !== "---")
       ? f.equip
       : (f.equipRaw ? parseExplicitAircraftString(f.equipRaw, f.airline) : null);
     if (directEquip && directEquip !== "---") sourceStated.equip = true;
-    const knownAircraft = lookupKnownFlight(f.airline, f.number, f.origin, f.dest)?.equip;
+    const knownAircraft = exactFlight?.equip;
     // A broad family label such as "Boeing 777" or "Airbus A380" is less
     // precise than a user-supplied exact-flight schedule code (77L/77W/388).
     // Keep an explicitly identified variant or 3-character code authoritative.

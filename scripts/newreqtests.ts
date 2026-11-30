@@ -34,15 +34,100 @@ assert(swissCardResult.itinerary === `1 LX 141 14DEC BLR ZRH 450A 1050A 333 10.3
 assert(swissCardResult.outbound === "0LX141J14DECBLRZRHNN1§0LX64Z14DECZRHMIANN1", "Swiss connection outbound chain contains both NN1 sells");
 assert(swissCardResult.individual === "1- 0LX141J14DECBLRZRHGK1\n2- 0LX64Z14DECZRHMIAGK1", "Swiss individual sells contain both numbered GK1 legs");
 
+// Screenshot regression: the local parser used to drop both Air Tanzania legs.
+// Their route/time rows were then absorbed into the neighboring QR flight,
+// corrupting QR 1487's arrival and elapsed time as well.
+const qatarTanzaniaOcr = `San Francisco (SFO) to Zanzibar (ZNZ) on Mon, Mar 8
+San Francisco (SFO) to Doha (DOH) on Mon, Mar 8 3:35 PM to 6:00 PM (15h 25m)
+= San Francisco (SFO) to Doha (DOH) on Mon, Mar 8 3:35 PM to 6:00 PM (15h 25m)
+= Qatar Airways 738 Airbus A350 Business (P)
+--- LAYOVER IN DOH (8H 5M) ---
+Doha (DOH) to Zanzibar (ZNZ) on Wed, Mar 10 2:05 AM to 7:30 AM (5h 25m)
+= Doha (DOH) to Zanzibar (ZNZ) on Wed, Mar 10 2:05 AM to 7:30 AM (5h 25m)
+= Qatar Airways 1487 Boeing 787 Business (P)
+Zanzibar (ZNZ) to Arusha (ARK) on Wed, Mar 10
+4 Zanzibar (ZNZ) to Arusha (ARK) on Wed, Mar 10 1:50 PM to 3:00 PM (1h 10m)
+4 Air Tanzania 136 De Havilland-Bombardier Dash-8 Business (D)
+Arusha (ARK) to San Francisco (SFO) on Wed, Mar 17
+4 Arusha (ARK) to Zanzibar (ZNZ) on Wed, Mar 17 12:40 PM to 1:40 PM (1h 0m)
+Air Tanzania 145 De Havilland-Bombardier Dash-8 Business (D)
+--- LAYOVER IN ZNZ (3H 35M) ---
+Zanzibar (ZNZ) to Doha (DOH) on Wed, Mar 17 5:15 PM to 10:50 PM (5h 35m)
+= Zanzibar (ZNZ) to Doha (DOH) on Wed, Mar 17 5:15 PM to 10:50 PM (5h 35m)
+= Qatar Airways 1488 Boeing 787 Business (P)
+--- LAYOVER IN DOH (8H 50M) ---
+Doha (DOH) to San Francisco (SFO) on Thu, Mar 18 7:40 AM to 2:15 PM (16h 35m)
+= Doha (DOH) to San Francisco (SFO) on Thu, Mar 18 7:40 AM to 2:15 PM (16h 35m)
+= Qatar Airways 737 Airbus A350 Business (P)`;
+const qatarTanzania = convert(ocrCleanText(qatarTanzaniaOcr), null);
+assert(qatarTanzania.segments.length === 6, `Qatar/Air Tanzania screenshot retains all six physical legs, got ${qatarTanzania.segments.length}`);
+assert(qatarTanzania.itinerary === `1 QR 738 08MAR SFO DOH 335P 600P¥1 350 15.25 0 N  CABIN-BUSINESS
+2 QR 1487 10MAR DOH ZNZ 205A 730A 787 5.25 0 N  CABIN-BUSINESS
+3 TC 136 10MAR ZNZ ARK 150P 300P DH8 1.10 0 N  CABIN-BUSINESS
+4 TC 145 17MAR ARK ZNZ 1240P 140P DH8 1.00 0 N  CABIN-BUSINESS
+5 QR 1488 17MAR ZNZ DOH 515P 1050P 787 5.35 0 N  CABIN-BUSINESS
+6 QR 737 18MAR DOH SFO 740A 215P 350 16.35 0 N  CABIN-BUSINESS
+
+<--additional-->
+1 QR 738P 08MAR
+2 QR 1487P 10MAR
+3 TC 136D 10MAR
+4 TC 145D 17MAR
+5 QR 1488P 17MAR
+6 QR 737P 18MAR`, "Qatar/Air Tanzania screenshot preserves dates, arrivals, generic Dash-8 code, durations and booking classes");
+assert(qatarTanzania.outbound === "0QR738P08MARSFODOHNN1§0QR1487P10MARDOHZNZNN1§0TC136D10MARZNZARKNN1", "SFO–DOH–ZNZ–ARK is the exact three-leg outbound chain");
+assert(qatarTanzania.inbound === "0TC145D17MARARKZNZNN1§0QR1488P17MARZNZDOHNN1§0QR737P18MARDOHSFONN1", "ARK–ZNZ–DOH–SFO is the exact three-leg return chain");
+assert(qatarTanzania.individual.split("\n").map((line) => line.replace(/^\d+-\s*/, "")).join("\n") === `0QR738P08MARSFODOHGK1
+0QR1487P10MARDOHZNZGK1
+0TC136D10MARZNZARKGK1
+0TC145D17MARARKZNZGK1
+0QR1488P17MARZNZDOHGK1
+0QR737P18MARDOHSFOGK1`, "All six individual GDS sell commands are clean and correctly ordered");
+assert(!qatarTanzania.itinerary.includes("OPERATED BY") && !shouldAutoRunAi(qatarTanzania), "Marketing-carrier flights need no operated-by lines or AI extraction");
+
+// Same six flights as compact Sabre rows, this time without aircraft or elapsed
+// columns. Exact user-provided flight references must fill the missing fields
+// locally rather than producing --- equipment or triggering an online lookup.
+const qatarGdsRows = `1   QR 738   P 08MAR   SFO DOH   335P 600P¥1
+2   QR 1487   P 10MAR   DOH ZNZ   205A 730A
+3   TC 136   D 10MAR   ZNZ ARK   150P 300P
+4   TC 145   D 17MAR   ARK ZNZ   1240P 140P
+5   QR 1488   P 17MAR   ZNZ DOH   515P 1050P
+6   QR 737   P 18MAR   DOH SFO   740A 215P`;
+const qatarGdsResult = convert(ocrCleanText(qatarGdsRows), null);
+assert(qatarGdsResult.itinerary === `1 QR 738 08MAR SFO DOH 335P 600P¥1 350 15.25 0 N  CABIN-BUSINESS
+2 QR 1487 10MAR DOH ZNZ 205A 730A 787 5.25 0 N  CABIN-BUSINESS
+3 TC 136 10MAR ZNZ ARK 150P 300P DH8 1.10 0 N  CABIN-BUSINESS
+4 TC 145 17MAR ARK ZNZ 1240P 140P DH8 1.00 0 N  CABIN-BUSINESS
+5 QR 1488 17MAR ZNZ DOH 515P 1050P 787 5.35 0 N  CABIN-BUSINESS
+6 QR 737 18MAR DOH SFO 740A 215P 350 16.35 0 N  CABIN-BUSINESS
+
+<--additional-->
+1 QR 738P 08MAR
+2 QR 1487P 10MAR
+3 TC 136D 10MAR
+4 TC 145D 17MAR
+5 QR 1488P 17MAR
+6 QR 737P 18MAR`, "Aircraft-free QR/TC GDS rows resolve the exact six-flight itinerary and output fields");
+assert(qatarGdsResult.outbound === "0QR738P08MARSFODOHNN1§0QR1487P10MARDOHZNZNN1§0TC136D10MARZNZARKNN1", "Aircraft-free GDS rows retain the exact 3-leg outbound sell chain");
+assert(qatarGdsResult.inbound === "0TC145D17MARARKZNZNN1§0QR1488P17MARZNZDOHNN1§0QR737P18MARDOHSFONN1", "Aircraft-free GDS rows retain the exact 3-leg return sell chain");
+assert(qatarGdsResult.individual.split("\n").map((line) => line.replace(/^\d+-\s*/, "")).join("\n") === `0QR738P08MARSFODOHGK1
+0QR1487P10MARDOHZNZGK1
+0TC136D10MARZNZARKGK1
+0TC145D17MARARKZNZGK1
+0QR1488P17MARZNZDOHGK1
+0QR737P18MARDOHSFOGK1`, "Aircraft-free GDS rows produce all six clean Individual sells");
+assert(qatarGdsResult.issues.length === 0 && !shouldAutoRunAi(qatarGdsResult), "Exact flight references fill aircraft and duration locally with no AI or online lookup");
+
 // Raw Tesseract output captured from the user's screenshot (including the
 // merged card-row order, summary durations, OCR noise, and O→0 class confusion).
 // This prevents a clean, hand-normalized fixture from hiding OCR-path bugs.
 const fiveLegOcr = `al i . 7:25 AM 6:35 PM (12-04) 24h 40m MIA to BLR YYZ, DXB LS\n$7,492 @ Emirates, Air Canada\nLJ 8:20 PM (12-14) 9:50 AM (12-15) 24h Om BLR to MIA DXB 9\nMiami (MIA) to Bengaluru (BLR) on Thu, Dec 3 eo\n& Miami (MIA) to Toronto (YYZ) on Thu, Dec 3 7:25 AM to 10:39 AM (3h 14m)\nAir Canada 1643 (operated by Air Canada Rouge) Airbus A321 Business (P) # ¥{\n——— LAYOVER IN YYZ (3H 16M) ———\na Toronto (YYZ) to Dubai (DXB) on Thu, Dec 3 1:55 PM to 11:40 AM on Fri, Dec 4 (12h 45m)\nEmirates Emirates 242 Airbus A380 Business (0) ff\n———— LAYOVER IN DXB (1H 55M) ———\na Dubai (DXB) to Bengaluru (BLR) on Fri, Dec 4 1:35 PM to 6:35 PM (3h 30m)\nEmicates Emirates 566 Boeing 777 Business (0) ¥{\nBengaluru (BLR) to Miami (MIA) on Mon, Dec 14 9\na Bengaluru (BLR) to Dubai (DXB) on Mon, Dec 14 8:20 PM to 11:00 PM (4h 10m)\nEmirates Emirates 567 Boeing 777 Business (0) {\n——— LAYOVER IN DXB (3H 15M) ———\na Dubai (DXB) to Miami (MIA) on Tue, Dec 15 2:15 AM to 9:50 AM (16h 35m)\nEmicates Emirates 213 Boeing 777 Business (0) ¥{`;
 const fiveLegResult = convert(ocrCleanText(fiveLegOcr), null);
-assert(fiveLegResult.itinerary === `1 AC 1643 3DEC MIA YYZ 725A 1039A 321 3.14 0 N  CABIN-BUSINESS\n*MIA-YYZ OPERATED BY AIR CANADA ROUGE\n2 EK 242 3DEC YYZ DXB 155P 1140A¥1 388 12.45 0 N  CABIN-BUSINESS\n3 EK 566 4DEC DXB BLR 135P 635P 77W 3.30 0 N  CABIN-BUSINESS\n4 EK 567 14DEC BLR DXB 820P 1100P 77W 4.10 0 N  CABIN-BUSINESS\n5 EK 213 15DEC DXB MIA 215A 950A 77L 16.35 0 N  CABIN-BUSINESS\n\n<--additional-->\n1 AC 1643P 3DEC\n2 EK 242O 3DEC\n3 EK 566O 4DEC\n4 EK 567O 14DEC\n5 EK 213O 15DEC`, "Five-leg itinerary uses exact schedule equipment, dates, classes and Rouge operator");
-assert(fiveLegResult.outbound === "0AC1643P3DECMIAYYZNN1§0EK242O3DECYYZDXBNN1§0EK566O4DECDXBBLRNN1", "Five-leg outbound chain has the three outbound flights");
+assert(fiveLegResult.itinerary === `1 AC 1643 03DEC MIA YYZ 725A 1039A 321 3.14 0 N  CABIN-BUSINESS\n*MIA-YYZ OPERATED BY AIR CANADA ROUGE\n2 EK 242 03DEC YYZ DXB 155P 1140A¥1 388 12.45 0 N  CABIN-BUSINESS\n3 EK 566 04DEC DXB BLR 135P 635P 77W 3.30 0 N  CABIN-BUSINESS\n4 EK 567 14DEC BLR DXB 820P 1100P 77W 4.10 0 N  CABIN-BUSINESS\n5 EK 213 15DEC DXB MIA 215A 950A 77L 16.35 0 N  CABIN-BUSINESS\n\n<--additional-->\n1 AC 1643P 03DEC\n2 EK 242O 03DEC\n3 EK 566O 04DEC\n4 EK 567O 14DEC\n5 EK 213O 15DEC`, "Five-leg itinerary uses exact schedule equipment, dates, classes and Rouge operator");
+assert(fiveLegResult.outbound === "0AC1643P03DECMIAYYZNN1§0EK242O03DECYYZDXBNN1§0EK566O04DECDXBBLRNN1", "Five-leg outbound chain has the three outbound flights");
 assert(fiveLegResult.inbound === "0EK567O14DECBLRDXBNN1§0EK213O15DECDXBMIANN1", "Five-leg inbound chain has the two return flights");
-assert(fiveLegResult.individual === "1- 0AC1643P3DECMIAYYZGK1\n2- 0EK242O3DECYYZDXBGK1\n3- 0EK566O4DECDXBBLRGK1\n4- 0EK567O14DECBLRDXBGK1\n5- 0EK213O15DECDXBMIAGK1", "Five individual GK1 entries remain numbered in itinerary order");
+assert(fiveLegResult.individual === "1- 0AC1643P03DECMIAYYZGK1\n2- 0EK242O03DECYYZDXBGK1\n3- 0EK566O04DECDXBBLRGK1\n4- 0EK567O14DECBLRDXBGK1\n5- 0EK213O15DECDXBMIAGK1", "Five individual GK1 entries remain numbered in itinerary order");
 
 const pastedThreeLegs = convert(ocrCleanText(`1 AC*1643 P 04DEC MIA YYZ 725A 1039A\nAIR CANADA ROUGE &&\n2 EK 242 I 04DEC YYZ DXB 155P 1140A 1\n3 EK 566 I 05DEC DXB BLR 135P 635P`), null);
 assert(pastedThreeLegs.segments.length === 3, "Pasted source produces the three legs actually present; absent return lines are not invented");
@@ -76,10 +161,10 @@ assert(uaSwissResult.segments.map((s) => `${s.airline}${s.num}`).join(",") === "
 assert(uaSwissResult.segments[2]?.arr === 8 * 60 + 50, "AI 2409 arrival is 8:50 AM from its individual leg row");
 assert(uaSwissResult.segments[1]?.bookingClass === "J", "UA 82 uses default J for the stated Business cabin, not a fare-verified class");
 assert(uaSwissResult.segments[3]?.bookingClass === "Z" && uaSwissResult.segments[4]?.bookingClass === "Z", "Swiss Z-class OCR confusion resolves to Z for both Z-class legs");
-assert(uaSwissResult.itinerary === `1 UA 2231 5DEC MIA EWR 242P 553P 7M9 3.11 0 N  CABIN-FIRST\n2 UA 82 5DEC EWR DEL 835P 950P¥1 789 14.45 0 N  CABIN-BUSINESS\n3 AI 2409 7DEC DEL BLR 600A 850A 321 2.50 0 N  CABIN-BUSINESS\n4 LX 141 14DEC BLR ZRH 450A 1050A 333 10.30 0 N  CABIN-BUSINESS\n5 LX 64 14DEC ZRH MIA 1250P 530P 77W 10.40 0 N  CABIN-BUSINESS\n\n<--additional-->\n1 UA 2231J 5DEC\n2 UA 82J 5DEC\n3 AI 2409D 7DEC\n4 LX 141Z 14DEC\n5 LX 64Z 14DEC`, "Screenshot itinerary yields correct dates, equipment, cabins, and classes");
-assert(uaSwissResult.outbound === "0UA2231J5DECMIAEWRNN1§0UA82J5DECEWRDELNN1§0AI2409D7DECDELBLRNN1", "United/Air India outbound three-leg chain matches sequence");
+assert(uaSwissResult.itinerary === `1 UA 2231 05DEC MIA EWR 242P 553P 7M9 3.11 0 N  CABIN-FIRST\n2 UA 82 05DEC EWR DEL 835P 950P¥1 789 14.45 0 N  CABIN-BUSINESS\n3 AI 2409 07DEC DEL BLR 600A 850A 321 2.50 0 N  CABIN-BUSINESS\n4 LX 141 14DEC BLR ZRH 450A 1050A 333 10.30 0 N  CABIN-BUSINESS\n5 LX 64 14DEC ZRH MIA 1250P 530P 77W 10.40 0 N  CABIN-BUSINESS\n\n<--additional-->\n1 UA 2231J 05DEC\n2 UA 82J 05DEC\n3 AI 2409D 07DEC\n4 LX 141Z 14DEC\n5 LX 64Z 14DEC`, "Screenshot itinerary yields correct dates, equipment, cabins, and classes");
+assert(uaSwissResult.outbound === "0UA2231J05DECMIAEWRNN1§0UA82J05DECEWRDELNN1§0AI2409D07DECDELBLRNN1", "United/Air India outbound three-leg chain matches sequence");
 assert(uaSwissResult.inbound === "0LX141Z14DECBLRZRHNN1§0LX64Z14DECZRHMIANN1", "Swiss inbound two-leg chain preserves Z class");
-assert(uaSwissResult.individual === "1- 0UA2231J5DECMIAEWRGK1\n2- 0UA82J5DECEWRDELGK1\n3- 0AI2409D7DECDELBLRGK1\n4- 0LX141Z14DECBLRZRHGK1\n5- 0LX64Z14DECZRHMIAGK1", "All five numbered GK1 commands match the requested output");
+assert(uaSwissResult.individual === "1- 0UA2231J05DECMIAEWRGK1\n2- 0UA82J05DECEWRDELGK1\n3- 0AI2409D07DECDELBLRGK1\n4- 0LX141Z14DECBLRZRHGK1\n5- 0LX64Z14DECZRHMIAGK1", "All five numbered GK1 commands match the requested output");
 
 // AI once learned Swiss's journey-summary 5:30 PM as AI 2409's arrival.
 // Verify both a manual AI fallback and that stale browser memory cannot replace
@@ -542,7 +627,7 @@ assert(Boolean(rUa.segments[3].operatedBy?.includes("LUFTHANSA")), "UA 8845 oper
 assert(rUa.segments[3].equip === "748", "UA 8845 equip resolved");
 assert(!rUa.itinerary.includes("---"), "All equipment resolved without ---");
 
-const baText = `1   BA  043   T 3MAY   LHR CPT   910P 950A¥1
+const baText = `1   BA  043   T 03MAY   LHR CPT   910P 950A¥1
 2   BA  056   T 16MAY  JNB LHR   725P 535A¥1`;
 const rBa = convert(baText, null);
 assert(rBa.segments.length === 2, "BA segments parsed");

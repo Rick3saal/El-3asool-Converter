@@ -188,10 +188,19 @@ export function parseExplicitAircraftString(raw: string, airline?: string): stri
   if (/\bCRJ\s*-?\s*200/i.test(s)) return "CR2";
   if (/\bCRJ\s*-?\s*1000/i.test(s)) return "CRK";
 
-  // 20. Turboprops: ATR, Q400 / Dash 8
+  // 20. Turboprops: ATR, Q400 / Dash 8. Keep a generic Dash 8 generic
+  // when the source does not specify its series; only Q400 / Dash 8-400 maps
+  // to the DH4 series code.
   if (/\bATR\s*-?\s*72\b/i.test(s)) return "ATR";
   if (/\bATR\s*-?\s*42\b/i.test(s)) return "AT7";
-  if (/\bQ\s*400|Dash\s*8/i.test(s)) return "DH4";
+  if (/\bQ\s*400\b/i.test(s)) return "DH4";
+  const dash8 = /\bDash\s*-?\s*8(?:\s*-\s*(100|300|400))?\b/i.exec(s);
+  if (dash8) {
+    if (dash8[1] === "100") return "DH1";
+    if (dash8[1] === "300") return "DH3";
+    if (dash8[1] === "400") return "DH4";
+    return "DH8";
+  }
 
   return null;
 }
@@ -312,7 +321,7 @@ export function mapAircraft(family: string, series?: string, extra?: string, air
       case "100": return "DH1";
       case "300": return "DH3";
       case "400": return "DH4";
-      default: return "DH4";
+      default: return "DH8";
     }
   }
 
@@ -485,11 +494,11 @@ export function findAircraftTokens(text: string): AircraftToken[] {
     push(mapAircraft("Embraer", m[1] || ""), m[0], m.index, m.index + m[0].length);
   }
 
-  // 13. Q400 / Dash 8-400 / Dash 8
-  const q = /\b(?:Q(\d{3})|Dash\s*8\s*-\s*(\d{3})|Dash\s*8)\b/gi;
+  // 13. Q400 / Dash-8-400 / generic Dash 8 (including OCR-hyphenated names)
+  const q = /\b(?:Q\s*(\d{3})|Dash\s*-?\s*8(?:\s*-\s*(\d{3}))?)\b/gi;
   q.lastIndex = 0;
   while ((m = q.exec(text)) !== null) {
-    push(mapAircraft("Q", m[1] || m[2] || ""), m[0], m.index, m.index + m[0].length);
+    push(parseExplicitAircraftString(m[0]), m[0], m.index, m.index + m[0].length);
   }
 
   // 14. Boeing 717
