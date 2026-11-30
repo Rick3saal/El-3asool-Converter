@@ -484,6 +484,7 @@ Business`;
   check("429 classified transient", isTransientStatus(429));
   check("500 classified transient", isTransientStatus(500));
   check("400 NOT transient", !isTransientStatus(400));
+  check("404 NOT transient", !isTransientStatus(404));
   check("backoff grows", backoffDelay(2, 700) > backoffDelay(1, 700) - 1);
   check("Retry-After honoured", backoffDelay(1, 700, 3) === 3000);
 
@@ -498,6 +499,7 @@ Business`;
   };
   check("model chain starts with the configured model", modelChain(settings)[0] === "gemini-2.5-pro", modelChain(settings).join(","));
   check("model chain includes the user fallback", modelChain(settings).includes("gemini-2.0-flash"));
+  check("built-in Gemini fallbacks include the current suggested models", ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"].every((model) => modelChain({ ...settings, fallbackModels: "" }).includes(model)), modelChain({ ...settings, fallbackModels: "" }).join(","));
 
   const realFetch = globalThis.fetch;
   const noSleep = async () => {};
@@ -581,7 +583,64 @@ Business`;
     check("404 model not retried repeatedly", calls <= 3, `calls=${calls}`);
   }
 
-  // D. 401 -> fatal, no pointless retries
+  // D. A stale saved model 404 falls through to a current built-in model.
+  {
+    const currentModelSettings = { ...settings, model: "gemini-3.5-flash", fallbackModels: "" };
+    const attempted: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const model = String(url).match(/models\/([^:]+):/)?.[1] ?? "unknown";
+      attempted.push(decodeURIComponent(model));
+      if (model.includes("gemini-3.5-flash")) return new Response("{}", { status: 404 });
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "{}" }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+    const result = await callModelWithRetry("text", currentModelSettings, { sleep: noSleep, attemptsPerModel: 1 });
+    globalThis.fetch = realFetch;
+    check("404 on saved Gemini model automatically succeeds with current fallback", result.model === "gemini-3.8-flash", result.model);
+    check("fallback chain only advances after one 404", attempted.join(",") === "gemini-3.5-flash,gemini-3.8-flash", attempted.join(","));
+  }
+
+  // E. If every model is missing, report a permanent model error, not a temporary outage.
+  {
+    const missingModelSettings = { ...settings, model: "gemini-retired-test-model", fallbackModels: "" };
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response("model not found", { status: 404 });
+    }) as typeof fetch;
+    let err: unknown = null;
+    try {
+      await callModelWithRetry("text", missingModelSettings, { sleep: noSleep, attemptsPerModel: 1 });
+    } catch (e) {
+      err = e;
+    }
+    globalThis.fetch = realFetch;
+    check("exhausted 404 chain is non-transient", err instanceof AiError && err.status === 404 && !err.transient, String(err));
+    check("exhausted 404 explains that the model was not found", /No configured Gemini model was found/i.test((err as Error)?.message ?? ""), (err as Error)?.message);
+    check("404 tries every distinct candidate once", calls === modelChain(missingModelSettings).length, `calls=${calls}`);
+  }
+
+  // F. A 400 is a request-validation error; preserve its response, do not hide it behind model fallbacks.
+  {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: { message: "temperature is not supported for this model" } }), { status: 400 });
+    }) as typeof fetch;
+    let err: unknown = null;
+    try {
+      await callModelWithRetry("text", { ...settings, model: "gemini-3.8-flash", fallbackModels: "" }, { sleep: noSleep, attemptsPerModel: 1 });
+    } catch (e) {
+      err = e;
+    }
+    globalThis.fetch = realFetch;
+    check("400 request error is shown as non-transient with provider detail", err instanceof AiError && err.status === 400 && !err.transient && /temperature is not supported/i.test(err.message), String(err));
+    check("400 does not fan out across model IDs", calls === 1, `calls=${calls}`);
+  }
+
+  // G. 401 -> fatal, no pointless retries
   {
     let calls = 0;
     globalThis.fetch = (async () => {
@@ -599,7 +658,7 @@ Business`;
     check("401 tried exactly once", calls === 1, `calls=${calls}`);
   }
 
-  // E. AI failure never fabricates segments
+  // H. AI failure never fabricates segments
   {
     globalThis.fetch = (async () => new Response("{}", { status: 503 })) as typeof fetch;
     let err: unknown = null;

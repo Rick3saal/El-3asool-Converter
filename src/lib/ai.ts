@@ -68,7 +68,21 @@ const GROUNDING_MODELS = new Set([
 /** Built-in fallback chain used when the configured model is unavailable. */
 export function builtInFallbackModels(provider: AiProvider): string[] {
   if (provider === "gemini") {
-    return ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-flash-latest", "gemini-1.5-flash"];
+    // Try the current picker-supported generation before older aliases. A stale
+    // saved model can return 404 even though a newer model is available to the
+    // same key; model-not-found responses skip directly to the next candidate.
+    return [
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash",
+      "gemini-3.1-flash-lite",
+      "gemini-3-flash",
+      "gemini-2.0-flash",
+      "gemini-2.0-flash-lite",
+      "gemini-flash-latest",
+      "gemini-1.5-flash",
+    ];
   }
   if (provider === "openai") return ["gpt-4o-mini", "gpt-4o"];
   return [];
@@ -158,7 +172,10 @@ function isFatalStatus(status: number): boolean {
 
 /** Model missing/unsupported for this key — skip to the next model in the chain. */
 function isModelUnavailableStatus(status: number): boolean {
-  return status === 404 || status === 400;
+  // A 404 identifies an unavailable model and can be skipped automatically.
+  // A 400 is a rejected request (often an unsupported parameter); surface its
+  // provider response instead of masking it by trying unrelated model IDs.
+  return status === 404;
 }
 
 export interface AiAttemptInfo {
@@ -598,9 +615,22 @@ export async function callModelWithRetry(
     }
   }
 
+  if (lastError?.status === 404) {
+    throw new AiError(
+      `No configured ${settings.provider === "gemini" ? "Gemini" : "provider"} model was found (last 404 from ${lastError.model || "the selected model"}). Choose an available model in AI Assist or verify the key's model access.`,
+      { status: 404, transient: false, model: lastError.model }
+    );
+  }
+  if (lastError?.status === 400) {
+    throw new AiError(lastError.message, {
+      status: 400,
+      transient: false,
+      model: lastError.model,
+    });
+  }
   throw new AiError(
     "AI Assist is temporarily unavailable — the model is overloaded right now. Your itinerary is fine; try again shortly or use the local parser result.",
-    { status: lastError?.status, transient: true, model: lastError?.model }
+    { status: lastError?.status, transient: lastError?.transient ?? true, model: lastError?.model }
   );
 }
 
