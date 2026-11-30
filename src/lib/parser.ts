@@ -1624,7 +1624,7 @@ function parseCompactGdsRows(text: string): RawFlight[] | null {
   );
   if (candidateLines.length < 2) return null;
 
-  const rowRe = /^\s*\d+\s+([A-Z0-9]{2})\s*\*?\s*(\d{1,4})\s*([A-Z])?\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC))\s+(?:[A-Z]\s+)?([A-Z]{6})\s+(?:SS|HK|NN)\d+\s+(\d{3,4}[AP])\s+(\d{3,4}[AP])(?:\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)))?/i;
+  const rowRe = /^\s*\d+\s+([A-Z0-9]{2})\s*\*?\s*(\d{1,4})\s*([A-Z])?\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC))\s+(?:[A-Z]\s+)?([A-Z]{6})\*?\s*(?:SS|HK|NN)\d+\s+(\d{3,4}[AP])\s+(\d{3,4}[AP])(?:\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)))?/i;
   const raw: RawFlight[] = [];
   for (const line of candidateLines) {
     const m = rowRe.exec(line);

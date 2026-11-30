@@ -351,6 +351,9 @@ export function inferFleetRouteEquipment(
 
   if (carrier === "TK") {
     if (between(a, b, G.us, new Set(["IST"]))) return guess("77W", ["333", "359", "789"]);
+    // User-supplied tracker prior for Turkish service between Istanbul and
+    // Pakistan: A330-300 is most common, with 777-200 / A330-200 swaps.
+    if (between(a, b, new Set(["IST"]), new Set(["LHE", "KHI", "ISB"]))) return guess("333", ["772", "332"]);
     if (between(a, b, new Set(["IST"]), europe)) return guess("321", ["32Q", "320", "738"]);
     if (between(a, b, new Set(["IST"]), india) || between(a, b, new Set(["IST"]), G.africa)) return guess("333", ["321", "77W"]);
     if (between(a, b, new Set(["IST"]), G.asia)) return guess("77W", ["359", "333"]);
