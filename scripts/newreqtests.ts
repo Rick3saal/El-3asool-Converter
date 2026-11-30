@@ -354,6 +354,22 @@ const compactResult = convert(compactSabreText, null);
 assert(compactResult.outbound.includes("DL389Z03DECDTWPVGNN1") && compactResult.outbound.includes("DL6409Z04DECPVGCANNN1"), "Outbound chain contains only the first two compact GDS sells");
 assert(compactResult.inbound.includes("DL6551Z22DECCANPVGNN1") && compactResult.inbound.includes("DL1706Z22DECSEADTWNN1"), "Inbound chain contains the final three compact GDS sells");
 
+const tkCompactRows = `1 TK  34D 10DEC Q IAHIST*SS1   900P  600P  11DEC F /DCTK /E
+2 TK 714D 11DEC F ISTLHE*SS1   900P  430A  12DEC J /DCTK /E`;
+const tkCompactParsed = parseItineraryText(tkCompactRows);
+assert(tkCompactParsed.fastPath && tkCompactParsed.flights.map((f) => `${f.origin}-${f.dest}`).join(",") === "IAH-IST,IST-LHE", "Compact Sabre rows with attached route-status stars retain both airport pairs locally");
+assert(tkCompactParsed.flights.map((f) => f.bookingClass).join(",") === "D,D", "Compact Turkish Sabre rows preserve attached D booking classes");
+const tkCompactResult = convert(tkCompactRows, null);
+assert(tkCompactResult.itinerary === `1 TK 34 10DEC IAH IST 900P 600P¥1 77W 12.00 0 N  CABIN-BUSINESS
+2 TK 714 11DEC IST LHE 900P 430A¥1 333 5.30 0 N  CABIN-BUSINESS
+
+<--additional-->
+1 TK 34D 10DEC
+2 TK 714D 11DEC`, "Turkish one-way compact Sabre itinerary builds its expected main and additional entries");
+assert(tkCompactResult.outbound === "0TK34D10DECIAHISTNN1§0TK714D11DECISTLHENN1" && tkCompactResult.inbound === "", "Turkish compact one-way itinerary emits only the outbound NN1 chain");
+assert(tkCompactResult.individual.includes("0TK34D10DECIAHISTGK1") && tkCompactResult.individual.includes("0TK714D11DECISTLHEGK1"), "Turkish individual sells are generated locally");
+assert(!shouldAutoRunAi(tkCompactResult) && !tkCompactResult.issues.some((issue) => issue.level === "error"), "Complete Turkish compact rows need no AI extraction or online lookup");
+
 const chinaBangkokSabre = `1 CI 3 25DEC SFO TPE 1140P 545A¥2 77W 14.05 0 N  CABIN-BUSINESS
 2 CI 833 27DEC TPE BKK 700A 950A 32Q 3.50 0 N  CABIN-BUSINESS
 3 PG 905 27DEC BKK SAI 1120A 1240P AT7 1.20 0 N  CABIN-ECONOMY
