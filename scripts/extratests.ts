@@ -641,7 +641,7 @@ OPERATED BY: SINGAPORE AIRLINES`;
   );
   check(
     "exact Sabre itinerary produced from learned memory",
-    convertedDirect.itinerary.includes("1 LX 8820 18MAY ZRH SIN 1040P 515P¥1 77W 11.35 0 N  CABIN-FIRST") &&
+    convertedDirect.itinerary.includes("1 LX 8820 18MAY ZRH SIN 1040P 515P¥1 77W 12.35 0 N  CABIN-FIRST") &&
       convertedDirect.itinerary.includes("2 SQ 215 19MAY SIN PER 645P 1155P 359 5.10 0 N  CABIN-BUSINESS"),
     convertedDirect.itinerary
   );

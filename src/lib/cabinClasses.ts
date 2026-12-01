@@ -68,7 +68,7 @@ export const CONFIRMED_CABIN_CLASSES: Record<string, Record<string, Cabin>> = {
     O: "ECONOMY",
     G: "ECONOMY",
   },
-  // Air France confirmed booking classes (Z is omitted so the user is asked)
+  // Air France confirmed booking classes.
   AF: {
     P: "FIRST",
     F: "FIRST",

@@ -170,6 +170,9 @@ export const KNOWN_FLIGHTS: KnownFlight[] = [
   { airline: "TC", flightNumber: "145", origin: "ARK", dest: "ZNZ", operator: "AIR TANZANIA", equip: "DH8", elapsed: 60 },
   { airline: "QR", flightNumber: "1488", origin: "ZNZ", dest: "DOH", operator: "QATAR AIRWAYS", equip: "787", elapsed: 335 },
   { airline: "QR", flightNumber: "737", origin: "DOH", dest: "SFO", operator: "QATAR AIRWAYS", equip: "350", elapsed: 995 },
+  // User-provided tracker prior for AF 570; equipment varies seasonally and is
+  // an estimate, not a live-verified assignment.
+  { airline: "AF", flightNumber: "570", origin: "CDG", dest: "CAI", operator: "AIR FRANCE", equip: "789", elapsed: 260 },
 ];
 
 export interface FleetRouteGuess {
@@ -360,7 +363,11 @@ export function inferFleetRouteEquipment(
 
   if (carrier === "AF" || carrier === "KL") {
     const hub = carrier === "AF" ? new Set(["CDG", "ORY"]) : new Set(["AMS"]);
-    if (between(a, b, G.us, hub)) return guess("77W", ["789", "359", "332"]);
+    if (carrier === "KL" && between(a, b, hub, new Set(["JFK", "EWR", "BOS", "IAD", "ORD", "ATL", "MIA", "SFO", "LAX"]))) {
+      return guess("78X", ["77W", "789", "772"]);
+    }
+    if (carrier === "KL" && between(a, b, hub, G.gulf)) return guess("77W", ["78X", "789", "772"]);
+    if (carrier === "AF" && between(a, b, G.us, hub)) return guess("77W", ["789", "359", "332"]);
     if (between(a, b, hub, india)) return guess("77W", ["789", "359"]);
     if (europe.has(a) && europe.has(b)) return guess("320", ["321", "319", ...(carrier === "AF" ? ["223"] : ["E90"])]);
   }

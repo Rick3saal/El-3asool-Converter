@@ -8,7 +8,8 @@ export function isValidAirportCode(code: string): boolean {
   return /^[A-Z]{3}$/.test(code);
 }
 
-// standard UTC offset in minutes (DST not applied; used for estimation only)
+// Standard UTC offsets in minutes; seasonal DST is applied below when the
+// itinerary month is unambiguous enough for local elapsed-time estimates.
 const TZ: Record<string, number> = {
   // North America
   YYZ: -300, YUL: -300, YVR: -480, YYC: -420, YOW: -300, YEG: -420, YHZ: -240,
@@ -81,6 +82,17 @@ const TZ: Record<string, number> = {
   AKL: 720, WLG: 720, CHC: 720, NAN: 720,
 };
 
+const DST_NORTH_AMERICA = new Set(
+  "YYZ YUL YVR YYC YOW YEG YHZ YWG YQB YQR YYT JFK EWR LGA CLT ORD MDW MIA FLL ATL BOS LAX SFO SEA PDX SAN LAS DEN IAH DFW AUS MSP DTW PHL DCA IAD BWI MCO TPA RDU BNA STL MCI IND CMH CLE CVG PIT MKE SLC SMF OAK SJC ANC MSY SAT TUS ABQ OMA OKC TUL MEM JAX PBI RSW BUF ROC SYR GSO CHS SAV BDL PVD PWM BUR ONT SNA LGB FAT RNO BOI GEG ALB BGR BTV MHT ORF RIC GSP AVL MYR ILM TYS LEX SDF DAY TOL GRR FWA SBN PIA SPI CID DSM MSN GRB DLH FAR FSD RAP BIL MSO GTF IDA JAC COS ASE EGE DRO GJT BZN HLN CPR GCC ELP ROW LBB AMA MAF CRP HRL BRO LRD GRK SHV LFT BTR MOB MGM HSV BHM TRI CHA AGS CAE FAY EWN PHF ROA CRW HTS CKB ERI AVP ABE BGM ELM ITH PBG MSS OGS ART RME IAG YQT YSJ YFC YQM YDF YYR YXX YLW YXS YXY YZF YFB ALB".split(" ")
+);
+
+const NO_DST_NORTH_AMERICA = new Set("PHX TUS HNL MEX CUN GDL MTY".split(" "));
+
+const DST_EUROPE_AND_EGYPT = new Set(
+  "CDG ORY NCE LYS MRS TLS BOD NTE LIL FRA MUC BER HAM DUS CGN STR HAJ NUE LEJ AMS BRU ZRH GVA BSL VIE SZG MAD BCN AGP PMI VLC SVQ FCO MXP LIN VCE NAP BGY PSA CTA CPH OSL ARN HEL WAW KRK GDN PRG BUD BEG SOF ZAG LJU ATH SKG HER OTP TIA TGD SKP CAI HUR LXR SSH ALY"
+    .split(" ")
+);
+
 export function tzOffsetMinutes(code: string, month?: number): number | null {
   const c = code.toUpperCase();
   const base = TZ[c] ?? null;
@@ -93,6 +105,19 @@ export function tzOffsetMinutes(code: string, month?: number): number | null {
     month <= 10 &&
     (c === "LHR" || c === "LGW" || c === "STN" || c === "LTN" || c === "MAN" || c === "EDI" || c === "GLA" || c === "BHX")
   ) {
+    return base + 60;
+  }
+
+  // Most US and Canadian airports observe daylight saving time. Arizona and
+  // Hawaii are intentionally excluded; Mexican DST rules vary by region/year.
+  if (month !== undefined && month >= 4 && month <= 10 && DST_NORTH_AMERICA.has(c) && !NO_DST_NORTH_AMERICA.has(c)) {
+    return base + 60;
+  }
+
+  // Central/continental Europe and Egypt also advance one hour during their
+  // spring-to-autumn daylight-saving period. Correct offsets matter for both
+  // overnight markers and locally computed block times (e.g. DXB–AMS).
+  if (month !== undefined && month >= 4 && month <= 10 && DST_EUROPE_AND_EGYPT.has(c)) {
     return base + 60;
   }
 
