@@ -13,7 +13,8 @@ export interface KnownFlight {
   flightNumber: string;
   origin?: string;
   dest?: string;
-  operator: string;
+  /** Omit when the operating carrier is intentionally unresolved. */
+  operator?: string;
   equip?: string;
   /** User-supplied scheduled elapsed minutes, used when source rows omit duration. */
   elapsed?: number;
@@ -151,6 +152,15 @@ export const KNOWN_FLIGHTS: KnownFlight[] = [
   { airline: "EK", flightNumber: "566", origin: "DXB", dest: "BLR", operator: "EMIRATES", equip: "77W" },
   { airline: "EK", flightNumber: "567", origin: "BLR", dest: "DXB", operator: "EMIRATES", equip: "77W" },
   { airline: "EK", flightNumber: "213", origin: "DXB", dest: "MIA", operator: "EMIRATES", equip: "77L" },
+  // User-provided local fleet/elapsed priors for the supplied September itinerary.
+  // The starred BA flights intentionally have no operator assertion: the user
+  // could not confirm who operates them, so never render an operated-by line.
+  { airline: "AA", flightNumber: "3066", origin: "TUS", dest: "ORD", operator: "AMERICAN AIRLINES", equip: "319", elapsed: 237 },
+  { airline: "BA", flightNumber: "8996", origin: "ORD", dest: "LHR", equip: "77W", elapsed: 480 },
+  { airline: "BA", flightNumber: "632", origin: "LHR", dest: "ATH", operator: "BRITISH AIRWAYS", equip: "32Q", elapsed: 235 },
+  { airline: "BA", flightNumber: "611", origin: "VCE", dest: "LHR", operator: "BRITISH AIRWAYS", equip: "32N", elapsed: 145 },
+  { airline: "BA", flightNumber: "8995", origin: "LHR", dest: "ORD", equip: "772", elapsed: 520 },
+  { airline: "UA", flightNumber: "768", origin: "ORD", dest: "TUS", operator: "UNITED AIRLINES", equip: "738", elapsed: 261 },
   // User-supplied schedule values from the SFO–DOH–ZNZ–ARK screenshot.
   // These exact flight/date examples provide local aircraft/duration data when
   // a compact Sabre row omits them; equipment can still vary on other dates.

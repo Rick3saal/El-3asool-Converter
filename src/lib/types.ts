@@ -26,6 +26,8 @@ export interface RawFlight {
   dep?: number;
   /** arrival minutes since midnight (local) */
   arr?: number;
+  /** Preserve Sabre's explicit N (midnight) notation when present. */
+  arrTimeMarker?: "N";
   /** explicit day offset markers from source (+1/+2/next day) or time-based */
   arrDay: 0 | 1 | 2;
   cabin?: Cabin;
@@ -66,6 +68,7 @@ export interface Segment {
   dest: string;
   dep: number;
   arr: number;
+  arrTimeMarker?: "N";
   arrDay: 0 | 1 | 2;
   equip: string;
   /** raw aircraft text as printed in the source (for self-learning) */

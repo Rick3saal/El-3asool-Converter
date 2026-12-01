@@ -366,6 +366,7 @@ export function convertFlights(
       dest: f.dest!,
       dep: f.dep!,
       arr: f.arr!,
+      arrTimeMarker: f.arrTimeMarker,
       arrDay: f.arrDay,
       equip,
       equipRaw: f.equipRaw,

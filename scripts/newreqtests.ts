@@ -128,6 +128,39 @@ assert(qatarGdsResult.individual.split("\n").map((line) => line.replace(/^\d+-\s
 0QR737P18MARDOHSFOGK1`, "Aircraft-free GDS rows produce all six clean Individual sells");
 assert(qatarGdsResult.issues.length === 0 && !shouldAutoRunAi(qatarGdsResult), "Exact flight references fill aircraft and duration locally with no AI or online lookup");
 
+const aaBaUaRows = `1   AA 3066   N 02SEP   TUS ORD   1219P 616P
+2   BA*8996   I 02SEP   ORD LHR   1000P 1200N¥1
+3   BA 632   Y 03SEP   LHR ATH   200P 755P
+4   BA 611   Y 17SEP   VCE LHR   735A 900A
+5   BA*8995   I 17SEP   LHR ORD   1110A 150P
+6   UA 768   N 17SEP   ORD TUS   750P 1011P`;
+const aaBaUaParsed = parseItineraryText(aaBaUaRows);
+const aaBaUa = convert(ocrCleanText(aaBaUaRows), null);
+assert(aaBaUaParsed.fastPath && aaBaUa.segments.length === 6, "Compact Sabre rows with spaced airport pairs and a midnight N retain all six flights locally");
+assert(aaBaUa.itinerary === `1 AA 3066 02SEP TUS ORD 1219P 616P 319 3.57 0 N  CABIN-ECONOMY
+2 BA 8996 02SEP ORD LHR 1000P 1200N¥1 77W 8.00 0 N  CABIN-BUSINESS
+3 BA 632 03SEP LHR ATH 200P 755P 32Q 3.55 0 N  CABIN-ECONOMY
+4 BA 611 17SEP VCE LHR 735A 900A 32N 2.25 0 N  CABIN-ECONOMY
+5 BA 8995 17SEP LHR ORD 1110A 150P 772 8.40 0 N  CABIN-BUSINESS
+6 UA 768 17SEP ORD TUS 750P 1011P 738 4.21 0 N  CABIN-ECONOMY
+
+<--additional-->
+1 AA 3066N 02SEP
+2 BA 8996I 02SEP
+3 BA 632Y 03SEP
+4 BA 611Y 17SEP
+5 BA 8995I 17SEP
+6 UA 768N 17SEP`, "AA/BA/UA itinerary uses saved local equipment/durations, per-flight classes and overnight marker");
+assert(aaBaUa.outbound === "0AA3066N02SEPTUSORDNN1§0BA8996I02SEPORDLHRNN1§0BA632Y03SEPLHRATHNN1", "AA/BA outbound chain contains the three expected sells");
+assert(aaBaUa.inbound === "0BA611Y17SEPVCELHRNN1§0BA8995I17SEPLHRORDNN1§0UA768N17SEPORDTUSNN1", "BA/UA return chain contains the three expected sells");
+assert(aaBaUa.individual.split("\n").map((line) => line.replace(/^\d+-\s*/, "")).join("\n") === `0AA3066N02SEPTUSORDGK1
+0BA8996I02SEPORDLHRGK1
+0BA632Y03SEPLHRATHGK1
+0BA611Y17SEPVCELHRGK1
+0BA8995I17SEPLHRORDGK1
+0UA768N17SEPORDTUSGK1`, "AA/BA/UA Individual sells match all six exact commands");
+assert(!aaBaUa.itinerary.includes("OPERATED BY") && aaBaUa.issues.length === 0 && !shouldAutoRunAi(aaBaUa), "Unknown BA codeshare operators are not invented or sent to an online lookup");
+
 // Raw Tesseract output captured from the user's screenshot (including the
 // merged card-row order, summary durations, OCR noise, and O→0 class confusion).
 // This prevents a clean, hand-normalized fixture from hiding OCR-path bugs.
