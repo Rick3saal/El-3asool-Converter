@@ -98,7 +98,7 @@ export function mainItineraryLine(n: number, s: Segment): string {
   const dayMark = s.arrDay === 0 ? "" : `¥${s.arrDay}`;
   return (
     `${n} ${s.airline} ${s.num} ${dateStr(s.date.day, s.date.month, s.date.raw)} ${s.origin} ${s.dest} ` +
-    `${sabreClock(s.dep)} ${sabreClock(s.arr)}${dayMark} ${s.equip} ${elapsedStr(s.elapsed)} 0 N  CABIN-${s.cabin}`
+    `${sabreClock(s.dep)} ${s.arrTimeMarker === "N" && s.arr === 0 ? "1200N" : sabreClock(s.arr)}${dayMark} ${s.equip} ${elapsedStr(s.elapsed)} 0 N  CABIN-${s.cabin}`
   );
 }
 

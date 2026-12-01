@@ -1608,12 +1608,15 @@ function parseCompactGdsDate(raw: string): ParsedDate | undefined {
 }
 
 function parseCompactGdsTime(raw: string): number | undefined {
-  const m = /^(\d{1,2})(\d{2})([AP])$/i.exec(raw);
+  const m = /^(\d{1,2})(\d{2})([APN])$/i.exec(raw);
   if (!m) return undefined;
   const hour = Number(m[1]);
   const minute = Number(m[2]);
+  const marker = m[3].toUpperCase();
+  // Sabre uses N for midnight; 1200N is 00:00 on the following day.
+  if (marker === "N") return hour === 12 && minute === 0 ? 0 : undefined;
   if (hour < 1 || hour > 12 || minute > 59) return undefined;
-  return timeToMin(hour, minute, m[3].toUpperCase() === "P");
+  return timeToMin(hour, minute, marker === "P");
 }
 
 /**
@@ -1628,22 +1631,25 @@ function parseCompactGdsRows(text: string): RawFlight[] | null {
   );
   if (candidateLines.length < 2) return null;
 
-  const rowRe = /^\s*\d+\s+([A-Z0-9]{2})\s*\*?\s*(\d{1,4})\s*([A-Z])?\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC))\s+(?:[A-Z]\s+)?([A-Z]{6})\*?\s*(?:SS|HK|NN)\d+\s+(\d{3,4}[AP])\s+(\d{3,4}[AP])(?:\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)))?/i;
+  const rowRe = /^\s*\d+\s+([A-Z0-9]{2})\s*\*?\s*(\d{1,4})\s*([A-Z])?\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC))\s+(?:[A-Z]\s+)?([A-Z]{3})\s*([A-Z]{3})\*?\s*(?:(?:SS|HK|NN)\d+\s*)?(\d{3,4}[AP])\s+(\d{3,4}[APN])(?:¥([12]))?(?:\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)))?/i;
   const raw: RawFlight[] = [];
   for (const line of candidateLines) {
     const m = rowRe.exec(line);
     if (!m || !isAirlineCode(m[1])) return null;
     const date = parseCompactGdsDate(m[4].toUpperCase());
-    const dep = parseCompactGdsTime(m[6].toUpperCase());
-    const arr = parseCompactGdsTime(m[7].toUpperCase());
+    const dep = parseCompactGdsTime(m[7].toUpperCase());
+    const arr = parseCompactGdsTime(m[8].toUpperCase());
     if (!date || dep === undefined || arr === undefined) return null;
-    const origin = m[5].slice(0, 3).toUpperCase();
-    const dest = m[5].slice(3, 6).toUpperCase();
-    const arrivalDate = m[8] ? parseCompactGdsDate(m[8].toUpperCase()) : undefined;
+    const origin = m[5].toUpperCase();
+    const dest = m[6].toUpperCase();
+    const arrDayMarker = m[9] ? Number(m[9]) : undefined;
+    const arrivalDate = m[10] ? parseCompactGdsDate(m[10].toUpperCase()) : undefined;
     const explicitGap = arrivalDate ? dateGapDays(date, arrivalDate) : null;
-    const arrDay = explicitGap !== null && explicitGap >= 0 && explicitGap <= 2
-      ? explicitGap as 0 | 1 | 2
-      : inferLocalArrivalDayOffset(origin, dest, dep, arr, date.month);
+    const arrDay = arrDayMarker === 1 || arrDayMarker === 2
+      ? arrDayMarker as 1 | 2
+      : explicitGap !== null && explicitGap >= 0 && explicitGap <= 2
+        ? explicitGap as 0 | 1 | 2
+        : inferLocalArrivalDayOffset(origin, dest, dep, arr, date.month);
     raw.push({
       airline: m[1].toUpperCase(),
       number: String(Number(m[2])),
@@ -1653,6 +1659,7 @@ function parseCompactGdsRows(text: string): RawFlight[] | null {
       dateExplicit: true,
       dep,
       arr,
+      arrTimeMarker: m[8].toUpperCase().endsWith("N") ? "N" : undefined,
       arrDay,
       bookingClass: m[3]?.toUpperCase(),
       elapsedExplicit: false,
