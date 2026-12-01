@@ -161,6 +161,31 @@ assert(aaBaUa.individual.split("\n").map((line) => line.replace(/^\d+-\s*/, ""))
 0UA768N17SEPORDTUSGK1`, "AA/BA/UA Individual sells match all six exact commands");
 assert(!aaBaUa.itinerary.includes("OPERATED BY") && aaBaUa.issues.length === 0 && !shouldAutoRunAi(aaBaUa), "Unknown BA codeshare operators are not invented or sent to an online lookup");
 
+const afKlmRows = `4 AF 570Z 21MAY F CDGCAI SS1   810P  130A  22MAY J /DCAF /E
+5 DL9514V 01SEP W DXBAMS UC1   100A  625A /DCDL /E
+OPERATED BY KLM ROYAL DUTCH AIRLINES
+6 DL9348V 01SEP W AMSJFK SS1  1235P  235P /DCDL /E
+OPERATED BY KLM ROYAL DUTCH AIRLINES`;
+const afKlm = convert(ocrCleanText(afKlmRows), null);
+assert(afKlm.segments.length === 3, "AF/DL compact Sabre rows retain all flights, including UC1 status");
+assert(afKlm.itinerary === `1 AF 570 21MAY CDG CAI 810P 130A¥1 789 4.20 0 N  CABIN-BUSINESS
+2 DL 9514 01SEP DXB AMS 100A 625A 77W 7.25 0 N  CABIN-ECONOMY
+*DXB-AMS OPERATED BY KLM ROYAL DUTCH AIRLINES
+3 DL 9348 01SEP AMS JFK 1235P 235P 78X 8.00 0 N  CABIN-ECONOMY
+*AMS-JFK OPERATED BY KLM ROYAL DUTCH AIRLINES
+
+<--additional-->
+1 AF 570Z 21MAY
+2 DL 9514V 01SEP
+3 DL 9348V 01SEP`, "AF/KLM itinerary preserves overnight date, cabins, explicit operators and route-fleet estimates");
+assert(afKlm.outbound === "0AF570Z21MAYCDGCAINN1", "AF 570 is the standalone outbound chain");
+assert(afKlm.inbound === "0DL9514V01SEPDXBAMSNN1§0DL9348V01SEPAMSJFKNN1", "DL codeshares are chained together on the return");
+assert(afKlm.individual.split("\n").map((line) => line.replace(/^\d+-\s*/, "")).join("\n") === `0AF570Z21MAYCDGCAIGK1
+0DL9514V01SEPDXBAMSGK1
+0DL9348V01SEPAMSJFKGK1`, "AF/DL Individual entries are clean GDS sell commands");
+assert(afKlm.segments[1]?.operatedBy === "KLM ROYAL DUTCH AIRLINES" && afKlm.segments[2]?.operatedBy === "KLM ROYAL DUTCH AIRLINES", "KLM-operated lines attach to their own DL flight rows");
+assert(!shouldAutoRunAi(afKlm) && !afKlm.issues.some((issue) => issue.level === "error"), "Complete AF/KLM rows need no AI extraction or online lookup");
+
 // Raw Tesseract output captured from the user's screenshot (including the
 // merged card-row order, summary durations, OCR noise, and O→0 class confusion).
 // This prevents a clean, hand-normalized fixture from hiding OCR-path bugs.

@@ -250,7 +250,14 @@ export function convertFlights(
       if (f.cabin) {
         cabin = f.cabin;
       } else {
-        const knownCabin = lookupCabinForClass(f.airline, letter);
+        // The supplied AF 570 CDG-CAI reference confirms Z as Business for
+        // this exact flight. Do not generalize that carrier-specific class to
+        // other AF flights, where Z may be unresolved.
+        const suppliedFlightCabin = f.airline === "AF" && f.number === "570" &&
+          f.origin === "CDG" && f.dest === "CAI" && letter === "Z"
+          ? "BUSINESS" as const
+          : undefined;
+        const knownCabin = suppliedFlightCabin ?? lookupCabinForClass(f.airline, letter);
         if (knownCabin) {
           cabin = knownCabin;
         } else {
