@@ -93,6 +93,10 @@ export const CONFIRMED_CABIN_CLASSES: Record<string, Record<string, Cabin>> = {
     X: "ECONOMY",
     G: "ECONOMY",
   },
+  // User-supplied JAL reference: X is treated as Business on the long-haul JL 9/10 pair.
+  JL: {
+    X: "BUSINESS",
+  },
   // Global / industry-standard confirmed classes (Z is omitted)
   DEFAULT: {
     P: "FIRST",

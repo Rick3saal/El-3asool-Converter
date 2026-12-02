@@ -106,12 +106,26 @@ export function enforceConnectionDates(flights: RawFlight[]): ConnectionDateFix[
   for (let i = 1; i < flights.length; i++) {
     const prev = flights[i - 1];
     const cur = flights[i];
-    if (!prev.date || !cur.date) continue;
-    if (cur.dateExplicit) continue;
-    if (prev.dep === undefined || prev.arr === undefined || cur.dep === undefined) continue;
+    if (!prev.date || prev.dep === undefined || prev.arr === undefined || cur.dep === undefined) continue;
     // only within one journey, and only for a real connection
     if ((prev.direction ?? "OUT") !== (cur.direction ?? "OUT")) continue;
     if (!prev.dest || !cur.origin || prev.dest !== cur.origin) continue;
+
+    // Search-card layouts often print the date once at the journey heading.
+    // If a connected leg has no departure date of its own, inherit the local
+    // arrival date at the shared airport and roll over only when its clock
+    // departs before the previous arrival. The airport is the same on both
+    // sides, so comparing local clock times is valid here.
+    if (!cur.date) {
+      const overnightConnection = cur.dep < prev.arr ? 1 : 0;
+      cur.date = addDays(prev.date, (prev.arrDay ?? 0) + overnightConnection);
+      if (cur.arrivalDate) {
+        const arrivalGap = dateGapDays(cur.date, cur.arrivalDate);
+        if (arrivalGap !== null && arrivalGap >= 1 && arrivalGap <= 2) cur.arrDay = arrivalGap as 1 | 2;
+      }
+      continue;
+    }
+    if (cur.dateExplicit) continue;
 
     const gap = dateGapDays(prev.date, cur.date);
     if (gap === null) continue;

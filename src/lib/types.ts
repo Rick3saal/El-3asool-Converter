@@ -19,6 +19,8 @@ export interface RawFlight {
   origin?: string;
   dest?: string;
   date?: ParsedDate;
+  /** Explicit local arrival date when printed separately from the departure date. */
+  arrivalDate?: ParsedDate;
   /** true when the source printed a departure date for THIS leg (not inherited
    *  from a journey heading). A printed date is never second-guessed. */
   dateExplicit?: boolean;
@@ -30,6 +32,8 @@ export interface RawFlight {
   arrTimeMarker?: "N";
   /** explicit day offset markers from source (+1/+2/next day) or time-based */
   arrDay: 0 | 1 | 2;
+  /** true when a printed +1/¥1/arrival date explicitly supplied this offset */
+  arrDayExplicit?: boolean;
   cabin?: Cabin;
   /** explicit booking class from source, e.g. "D" */
   bookingClass?: string;

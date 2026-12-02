@@ -5,6 +5,7 @@ import { canSaveItinerary, learnItinerary, learnFlight, findLearnedItinerary, fo
 import { shouldPrintOperatedBy } from "../src/lib/sabre";
 import { inferFleetRouteEquipment, inferRouteEquipment, lookupKnownFlight } from "../src/lib/knownFlights";
 import { ocrCleanText, parseItineraryText } from "../src/lib/parser";
+import { needsFinePrintPass } from "../src/lib/ocr";
 
 function assert(condition: boolean, msg: string) {
   if (!condition) {
@@ -502,9 +503,152 @@ assert(protectedCompact.map((f) => f.direction).join(",") === "OUT,OUT,IN,IN,IN"
 const aiOnlyAllOutbound = convertFlights(compactParsed.flights.map((flight) => ({ ...flight, direction: "OUT" as const })), null);
 assert(aiOnlyAllOutbound.segments.map((s) => s.direction).join(",") === "OUT,OUT,IN,IN,IN", "Converter repairs AI-only all-OUT labels from the round-trip route/date sequence");
 assert(aiOnlyAllOutbound.segments.every((s) => s.bookingClass === "Z"), "Direction repair leaves all AI-path printed Z classes intact");
+const vegasHongKongWithMisplacedHint = convertFlights([
+  { airline: "UA", number: "2356", origin: "LAS", dest: "SFO", date: { day: 8, month: 3 }, dep: 435, arr: 538, arrDay: 0, cabin: "FIRST", bookingClass: "P", equip: "7M9", order: 0, direction: "OUT", directionHint: "OUT" },
+  { airline: "UA", number: "869", origin: "SFO", dest: "HKG", date: { day: 9, month: 3 }, dep: 705, arr: 1160, arrDay: 0, cabin: "BUSINESS", bookingClass: "P", equip: "777", order: 1, direction: "OUT", directionHint: "IN" },
+  { airline: "UA", number: "862", origin: "HKG", dest: "SFO", date: { day: 29, month: 3 }, dep: 705, arr: 565, arrDay: 0, cabin: "BUSINESS", bookingClass: "P", equip: "777", order: 2, direction: "OUT", directionHint: "IN" },
+  { airline: "UA", number: "595", origin: "SFO", dest: "LAS", date: { day: 29, month: 3 }, dep: 765, arr: 879, arrDay: 0, cabin: "FIRST", bookingClass: "P", equip: "7M8", order: 3, direction: "OUT", directionHint: "IN" },
+], null);
+assert(vegasHongKongWithMisplacedHint.segments.map((s) => s.direction).join(",") === "OUT,OUT,IN,IN", "Long-stay round-trip dates override a direction hint misplaced on the overnight outbound connection");
+assert(vegasHongKongWithMisplacedHint.outbound.includes("UA2356") && vegasHongKongWithMisplacedHint.outbound.includes("UA869") && !vegasHongKongWithMisplacedHint.outbound.includes("UA862"), "LAS-SFO-HKG overnight connection remains together in outbound sell");
+assert(vegasHongKongWithMisplacedHint.inbound.includes("UA862") && vegasHongKongWithMisplacedHint.inbound.includes("UA595") && !vegasHongKongWithMisplacedHint.inbound.includes("UA869"), "HKG-SFO-LAS legs are the two inbound sells");
+
+const elpSgnSearchCard = `El Paso (ELP)→Ho Chi Minh City (SGN) El Paso (ELP) to Ho Chi Minh City (SGN) on Mon, Apr 12
+
+El Paso (ELP)→Dallas/Fort Worth (DFW) El Paso (ELP) to Dallas/Fort Worth (DFW)
+
+7:00 AM→9:53 AM 7:00 AM to 9:53 AM (1h 53m)
+
+American 2902
+
+Boeing 737
+
+First (R)
+
+Layover in DFW (0h 47m)
+
+Dallas/Fort Worth (DFW)→Seoul (ICN) Dallas/Fort Worth (DFW) to Seoul (ICN)
+
+10:40 AM→3:45 PM 10:40 AM to 3:45 PM on Tue, Apr 13 (15h 5m)
+
+American 281
+
+Boeing 787
+
+Business (R)
+
+Layover in ICN (2h 10m)
+
+Seoul (ICN)→Ho Chi Minh City (SGN) Seoul (ICN) to Ho Chi Minh City (SGN) on Tue, Apr 13
+
+5:55 PM→9:20 PM 5:55 PM to 9:20 PM (5h 25m)
+
+Vietnam Airlines 403
+
+Airbus A321
+
+Business (D)
+
+Ho Chi Minh City (SGN)→El Paso (ELP) Ho Chi Minh City (SGN) to El Paso (ELP) on Wed, May 26
+
+Ho Chi Minh City (SGN)→Tokyo (NRT) Ho Chi Minh City (SGN) to Tokyo (NRT)
+
+8:20 AM→4:00 PM 8:20 AM to 4:00 PM (5h 40m)
+
+JAL 750
+
+Boeing 787
+
+Business (I)
+
+Layover in NRT (1h 45m)
+
+Tokyo (NRT)→Seattle (SEA) Tokyo (NRT) to Seattle (SEA)
+
+5:45 PM→10:35 AM 5:45 PM to 10:35 AM (8h 50m)
+
+JAL 68
+
+Boeing 787
+
+Business (I)
+
+Layover in SEA (3h 38m)
+
+Seattle (SEA)→El Paso (ELP) Seattle (SEA) to El Paso (ELP)
+
+2:13 PM→6:40 PM 2:13 PM to 6:40 PM (3h 27m)
+
+Alaska 2170 (operated by Horizon Air As Alaskahorizon)
+
+Embraer 175
+
+First (I)`;
+const elpSgn = convert(elpSgnSearchCard, null);
+assert(elpSgn.segments.length === 6, `ELP-SGN search card retains all six flights, got ${elpSgn.segments.length}`);
+assert(elpSgn.itinerary === `1 AA 2902 12APR ELP DFW 700A 953A 737 1.53 0 N  CABIN-FIRST
+2 AA 281 12APR DFW ICN 1040A 345P¥1 787 15.05 0 N  CABIN-BUSINESS
+3 VN 403 13APR ICN SGN 555P 920P 321 5.25 0 N  CABIN-BUSINESS
+4 JL 750 26MAY SGN NRT 820A 400P 787 5.40 0 N  CABIN-BUSINESS
+5 JL 68 26MAY NRT SEA 545P 1035A 787 8.50 0 N  CABIN-BUSINESS
+6 AS 2170 26MAY SEA ELP 213P 640P 175 3.27 0 N  CABIN-FIRST
+*SEA-ELP OPERATED BY HORIZON AIR
+
+<--additional-->
+1 AA 2902R 12APR
+2 AA 281R 12APR
+3 VN 403D 13APR
+4 JL 750I 26MAY
+5 JL 68I 26MAY
+6 AS 2170I 26MAY`, "ELP-SGN card keeps departure dates, next-day arrival marker, numeric equipment style and operator");
+assert(elpSgn.outbound === "0AA2902R12APRELPDFWNN1§0AA281R12APRDFWICNNN1§0VN403D13APRICNSGNNN1", "ELP-SGN outbound chain contains all three connecting flights with correct date");
+assert(elpSgn.inbound === "0JL750I26MAYSGNNRTNN1§0JL68I26MAYNRTSEANN1§0AS2170I26MAYSEAELPNN1", "SGN-ELP return chain contains all three connecting flights");
+assert(elpSgn.individual.replace(/^\d+- /gm, "") === `0AA2902R12APRELPDFWGK1
+0AA281R12APRDFWICNGK1
+0VN403D13APRICNSGNGK1
+0JL750I26MAYSGNNRTGK1
+0JL68I26MAYNRTSEAGK1
+0AS2170I26MAYSEAELPGK1`, "ELP-SGN individual entries are six clean GDS sells");
+assert(!elpSgn.issues.some((issue) => issue.level === "error") && !shouldAutoRunAi(elpSgn), "Complete ELP-SGN search card converts locally without errors or AI lookup");
 const compactResult = convert(compactSabreText, null);
 assert(compactResult.outbound.includes("DL389Z03DECDTWPVGNN1") && compactResult.outbound.includes("DL6409Z04DECPVGCANNN1"), "Outbound chain contains only the first two compact GDS sells");
 assert(compactResult.inbound.includes("DL6551Z22DECCANPVGNN1") && compactResult.inbound.includes("DL1706Z22DECSEADTWNN1"), "Inbound chain contains the final three compact GDS sells");
+
+const jalEnvoySabre = `1 JL*8352 X 25JAN BWI ORD 723A 900A
+ENVOY AIR AS AMERICAN EAGLE &&
+2 JL 9 X 25JAN ORD HND 130P 550P ¥1
+3 JL 10 X 03FEB HND ORD 110P 1000A
+4 JL*7686 X 03FEB ORD BWI 245P 551P
+ENVOY AIR AS AMERICAN EAGLE &&`;
+const jalExpected = `1 JL 8352 25JAN BWI ORD 723A 900A 175 2.37 0 N  CABIN-FIRST
+*BWI-ORD OPERATED BY ENVOY AIR AS AMERICAN EAGLE
+2 JL 9 25JAN ORD HND 130P 550P¥1 77W 13.20 0 N  CABIN-BUSINESS
+3 JL 10 03FEB HND ORD 110P 1000A 77W 11.50 0 N  CABIN-BUSINESS
+4 JL 7686 03FEB ORD BWI 245P 551P 175 2.06 0 N  CABIN-FIRST
+*ORD-BWI OPERATED BY ENVOY AIR AS AMERICAN EAGLE
+
+<--additional-->
+1 JL 8352X 25JAN
+2 JL 9X 25JAN
+3 JL 10X 03FEB
+4 JL 7686X 03FEB`;
+assert(needsFinePrintPass(jalEnvoySabre), "GDS screenshots get a high-resolution OCR strip pass even without city-name headings");
+const jalResult = convert(jalEnvoySabre, null);
+assert(jalResult.segments.length === 4 && jalResult.itinerary === jalExpected, "JAL/Envoy Sabre rows preserve all four flights, operator, cabin, fleet and durations");
+assert(jalResult.outbound === "0JL8352X25JANBWIORDNN1§0JL9X25JANORDHNDNN1", "JAL outbound chain contains the BWI-ORD and ORD-HND segments");
+assert(jalResult.inbound === "0JL10X03FEBHNDORDNN1§0JL7686X03FEBORDBWINN1", "JAL return chain contains the HND-ORD and ORD-BWI segments");
+assert(jalResult.individual.replace(/^\d+- /gm, "") === `0JL8352X25JANBWIORDGK1
+0JL9X25JANORDHNDGK1
+0JL10X03FEBHNDORDGK1
+0JL7686X03FEBORDBWIGK1`, "JAL/Envoy Individual commands are clean");
+const noisyJalOcr = jalEnvoySabre
+  .replace("BWI ORD", "BWI ORC")
+  .replace("ORD HND", "ORD HNC")
+  .replace("03FEB", "B3FEB");
+const repairedJalOcr = convert(ocrCleanText(noisyJalOcr), null);
+assert(repairedJalOcr.segments.length === 4 && repairedJalOcr.itinerary === jalExpected, "OCR repair restores misread ORD/HND codes and B3FEB dates from itinerary continuity/context");
+const noisyJalClock = convert(ocrCleanText(noisyJalOcr.replace("1000A", "10088A")), null);
+assert(noisyJalClock.segments.length === 4 && noisyJalClock.segments[2]?.arr === 608, "OCR clock with one trailing duplicate digit is salvaged instead of dropping JL 10");
 
 const tkCompactRows = `1 TK  34D 10DEC Q IAHIST*SS1   900P  600P  11DEC F /DCTK /E
 2 TK 714D 11DEC F ISTLHE*SS1   900P  430A  12DEC J /DCTK /E`;
