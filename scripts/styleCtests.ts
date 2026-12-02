@@ -778,7 +778,27 @@ Business (A)`;
     check("400 does not fan out across model IDs", calls === 1, `calls=${calls}`);
   }
 
-  // G. 401 -> fatal, no pointless retries
+  // G. A TTS-only Gemini model's text-modality 400 skips to a text-capable fallback.
+  {
+    const ttsSettings = { ...settings, model: "gemini-2.5-flash-preview-tts", fallbackModels: "" };
+    const attempted: string[] = [];
+    const notes: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const model = String(url).match(/models\/([^:]+):/)?.[1] ?? "unknown";
+      attempted.push(decodeURIComponent(model));
+      if (model.includes("preview-tts")) {
+        return new Response(JSON.stringify({ error: { message: "The requested combination of response modalities (TEXT) is not supported by the model. It accepts the following combination of response modalities: AUDIO" } }), { status: 400 });
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "{}" }] } }] }), { status: 200 });
+    }) as typeof fetch;
+    const result = await callModelWithRetry("text", ttsSettings, { attemptsPerModel: 1, onAttempt: (info) => notes.push(info.message) });
+    globalThis.fetch = realFetch;
+    check("text-incompatible TTS model falls back successfully", result.model === "gemini-3.8-flash", result.model);
+    check("text modality incompatibility skips directly to the next model", attempted.join(",") === "gemini-2.5-flash-preview-tts,gemini-3.8-flash", attempted.join(","));
+    check("UI progress explains the incompatible model fallback", notes.some((message) => /cannot return text/i.test(message)), JSON.stringify(notes));
+  }
+
+  // H. 401 -> fatal, no pointless retries
   {
     let calls = 0;
     globalThis.fetch = (async () => {

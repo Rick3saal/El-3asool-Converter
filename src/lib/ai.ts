@@ -176,9 +176,12 @@ function isFatalStatus(status: number): boolean {
 /** Model missing/unsupported for this key — skip to the next model in the chain. */
 function isModelUnavailableStatus(status: number): boolean {
   // A 404 identifies an unavailable model and can be skipped automatically.
-  // A 400 is a rejected request (often an unsupported parameter); surface its
-  // provider response instead of masking it by trying unrelated model IDs.
   return status === 404;
+}
+
+/** Some Gemini IDs (notably TTS models) exist but cannot produce text JSON. */
+function isTextResponseUnsupported(error: AiError): boolean {
+  return error.status === 400 && /response modalities[\s\S]*(?:not supported|accepts the following)/i.test(error.message);
 }
 
 export interface AiAttemptInfo {
@@ -760,6 +763,19 @@ export async function callModelWithRetry(
               attempt,
               status: err.status,
               message: `Model "${model}" is unavailable — trying the next model.`,
+            });
+            break;
+          }
+
+          // TTS-only Gemini models can exist and return 400 for the JSON/text
+          // extraction request. That's model incompatibility, so skip them and
+          // continue with the next text-capable fallback instead of stopping.
+          if (isTextResponseUnsupported(err)) {
+            opts.onAttempt?.({
+              model,
+              attempt,
+              status: err.status,
+              message: `Model "${model}" cannot return text for this request — trying the next model.`,
             });
             break;
           }
