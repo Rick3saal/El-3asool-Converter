@@ -1651,6 +1651,10 @@ export function splitDirections<T extends Directional>(items: T[]): { out: T[]; 
     const backtrack = originVisited && destVisited;
     const retraceHome = !!home && !!f.dest && f.dest === home && originVisited;
     const crossReturn = destVisited && gap !== null && gap >= 1;
+    // A previously visited city reappearing after a week or more is a new
+    // itinerary direction, not a normal connection/stopover. This also covers
+    // open-jaw trips that do not return to the original home airport.
+    const longStayRevisit = originVisited && gap !== null && gap >= 7;
     const startsHome = !!home && f.origin === home && i > 0;
     // routing break: a new, independent journey is announced (its origin does
     // not pick up where the previous flight landed). A same-city airport change
@@ -1658,7 +1662,7 @@ export function splitDirections<T extends Directional>(items: T[]): { out: T[]; 
     const prev = items[i - 1];
     const routeBreak =
       !!prev.dest && !!f.origin && f.origin !== prev.dest && !sameCity(prev.dest, f.origin);
-    if (backtrack || retraceHome || crossReturn || startsHome || routeBreak) {
+    if (backtrack || retraceHome || crossReturn || longStayRevisit || startsHome || routeBreak) {
       split = i;
       break;
     }

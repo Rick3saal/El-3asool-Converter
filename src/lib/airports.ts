@@ -200,6 +200,7 @@ const AIRPORT_CITY: Record<string, string> = {
   SAW: "istanbul", IST: "istanbul",
   PVG: "shanghai", SHA: "shanghai",
   PEK: "beijing", PKX: "beijing",
+  CTU: "chengdu", TFU: "chengdu",
   ICN: "seoul", GMP: "seoul",
   GRU: "saopaulo", CGH: "saopaulo", VCP: "saopaulo",
   EZE: "buenosaires", AEP: "buenosaires",

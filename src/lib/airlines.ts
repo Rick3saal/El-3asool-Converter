@@ -202,6 +202,7 @@ const NAME_TO_CODE: Record<string, string> = {
   "bangkok airways": "PG",
   "air china": "CA",
   "hainan airlines": "HU",
+  hainan: "HU",
   "xiamen airlines": "MF",
   "xiamenair": "MF",
   "sichuan airlines": "3U",
