@@ -501,6 +501,45 @@ async function fetchAiRequest(
   }
 }
 
+async function discoverGeminiModels(
+  s: AiSettings,
+  signal: AbortSignal,
+  timeoutMs: number
+): Promise<string[]> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(s.apiKey)}`;
+  let res: Response;
+  try {
+    res = await fetchAiRequest(url, { method: "GET" }, signal, timeoutMs);
+  } catch (error) {
+    if (error instanceof AiError) throw error;
+    throw new AiError(error instanceof Error ? error.message : "Could not check Gemini models.", {
+      transient: true,
+    });
+  }
+  if (!res.ok) {
+    throw new AiError(`Gemini model discovery failed: ${res.status} ${await safeText(res)}`, {
+      status: res.status,
+      transient: isTransientStatus(res.status),
+      fatal: isFatalStatus(res.status),
+    });
+  }
+
+  const data = await res.json();
+  const models = Array.isArray(data?.models) ? data.models : [];
+  const available = models
+    .filter((item: { supportedGenerationMethods?: unknown }) =>
+      Array.isArray(item.supportedGenerationMethods) && item.supportedGenerationMethods.includes("generateContent")
+    )
+    .map((item: { name?: unknown }) => typeof item.name === "string" ? item.name.replace(/^models\//, "") : "")
+    .filter(Boolean);
+  // Keep Flash models first to prefer lower-cost options; preserve the API's
+  // advertised order within each group.
+  return [
+    ...available.filter((name: string) => /flash/i.test(name)),
+    ...available.filter((name: string) => !/flash/i.test(name)),
+  ];
+}
+
 async function callGemini(
   text: string,
   s: AiSettings,
@@ -640,14 +679,20 @@ export async function callModelWithRetry(
   const baseDelay = opts.baseDelayMs ?? 700;
   const sleep = opts.sleep ?? defaultSleep;
   const models = modelChain(settings);
+  const attemptedModels = new Set<string>();
   const timeoutMs = Math.max(1, opts.totalTimeoutMs ?? AI_TOTAL_TIMEOUT_MS);
   const requestTimeoutMs = Math.max(1, opts.requestTimeoutMs ?? AI_REQUEST_TIMEOUT_MS);
   const controller = new AbortController();
   const totalTimer = setTimeout(() => controller.abort(), timeoutMs);
   let lastError: AiError | null = null;
+  let modelIndex = 0;
+  let discoveryAttempted = false;
 
   try {
-    for (const model of models) {
+    while (modelIndex < models.length) {
+      const model = models[modelIndex++];
+      if (attemptedModels.has(model)) continue;
+      attemptedModels.add(model);
       for (let attempt = 1; attempt <= attemptsPerModel; attempt++) {
         if (controller.signal.aborted) {
           throw new AiError(`AI Assist timed out after ${Math.round(timeoutMs / 1000)} seconds. The local conversion is still available.`, {
@@ -675,8 +720,41 @@ export async function callModelWithRetry(
           // wrong key / no access: stop everything, nothing else can succeed
           if (err.fatal) throw err;
 
-          // model not available for this key: move straight to the next model
+          // A 404 can mean every hard-coded alias is stale. Ask Gemini which
+          // models this API key can actually use, then prioritize those ahead
+          // of the built-in guesses. This avoids making users chase model IDs.
           if (err.status !== undefined && isModelUnavailableStatus(err.status)) {
+            if (settings.provider === "gemini" && !discoveryAttempted) {
+              discoveryAttempted = true;
+              try {
+                const liveModels = [...new Set(await discoverGeminiModels(settings, controller.signal, requestTimeoutMs))];
+                if (controller.signal.aborted) {
+                  throw new AiError(`AI Assist timed out after ${Math.round(timeoutMs / 1000)} seconds. The local conversion is still available.`, {
+                    transient: true,
+                    timedOut: true,
+                  });
+                }
+                const pending = models.slice(modelIndex).filter((candidate) => !liveModels.includes(candidate));
+                const discovered = liveModels.filter((candidate) => !attemptedModels.has(candidate));
+                models.splice(modelIndex, models.length - modelIndex, ...discovered, ...pending);
+                if (discovered.length > 0) {
+                  opts.onAttempt?.({
+                    model,
+                    attempt,
+                    status: err.status,
+                    message: `Model "${model}" is unavailable — checking models enabled for this API key.`,
+                  });
+                }
+              } catch (discoveryError) {
+                if (controller.signal.aborted || (discoveryError instanceof AiError && discoveryError.timedOut)) {
+                  throw discoveryError;
+                }
+                const discoveryFailure = discoveryError instanceof AiError
+                  ? discoveryError
+                  : new AiError(discoveryError instanceof Error ? discoveryError.message : String(discoveryError));
+                if (discoveryFailure.fatal) throw discoveryFailure;
+              }
+            }
             opts.onAttempt?.({
               model,
               attempt,
@@ -713,7 +791,7 @@ export async function callModelWithRetry(
 
     if (lastError?.status === 404) {
       throw new AiError(
-        `No configured ${settings.provider === "gemini" ? "Gemini" : "provider"} model was found (last 404 from ${lastError.model || "the selected model"}). Choose an available model in AI Assist or verify the key's model access.`,
+        `No configured ${settings.provider === "gemini" ? "Gemini" : "provider"} model was found (last 404 from ${lastError.model || "the selected model"}). ${settings.provider === "gemini" ? "Gemini models enabled for this API key were checked automatically; verify that the key is a Google AI Studio key with Gemini API access, or enter a model available to that key." : "Choose a model available to this provider and verify the key's model access."}`,
         { status: 404, transient: false, model: lastError.model }
       );
     }

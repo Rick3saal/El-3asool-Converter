@@ -606,7 +606,11 @@ Business`;
     const currentModelSettings = { ...settings, model: "gemini-3.5-flash", fallbackModels: "" };
     const attempted: string[] = [];
     globalThis.fetch = (async (url: string | URL | Request) => {
-      const model = String(url).match(/models\/([^:]+):/)?.[1] ?? "unknown";
+      const urlText = String(url);
+      if (urlText.includes("/v1beta/models?")) {
+        return new Response(JSON.stringify({ models: [{ name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 });
+      }
+      const model = urlText.match(/models\/([^:]+):/)?.[1] ?? "unknown";
       attempted.push(decodeURIComponent(model));
       if (model.includes("gemini-3.5-flash")) return new Response("{}", { status: 404 });
       return new Response(
@@ -620,7 +624,29 @@ Business`;
     check("fallback chain only advances after one 404", attempted.join(",") === "gemini-3.5-flash,gemini-3.8-flash", attempted.join(","));
   }
 
-  // E. If every model is missing, report a permanent model error, not a temporary outage.
+  // E. A model absent from the built-in aliases is discovered from Google's model list.
+  {
+    const unknownModelSettings = { ...settings, model: "gemini-retired-test-model", fallbackModels: "" };
+    const generationModels: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const urlText = String(url);
+      if (urlText.includes("/v1beta/models?")) {
+        return new Response(JSON.stringify({
+          models: [{ name: "models/gemini-account-flash", supportedGenerationMethods: ["generateContent"] }],
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      const model = urlText.match(/models\/([^:]+):/)?.[1] ?? "unknown";
+      generationModels.push(decodeURIComponent(model));
+      if (model === "gemini-retired-test-model") return new Response("model not found", { status: 404 });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "{}" }] } }] }), { status: 200 });
+    }) as typeof fetch;
+    const result = await callModelWithRetry("text", unknownModelSettings, { sleep: noSleep, attemptsPerModel: 1 });
+    globalThis.fetch = realFetch;
+    check("automatically discovers a Gemini model enabled for the API key", result.model === "gemini-account-flash", result.model);
+    check("discovered model is tried immediately after the configured model", generationModels.join(",") === "gemini-retired-test-model,gemini-account-flash", generationModels.join(","));
+  }
+
+  // F. If every model is missing, report a permanent model error, not a temporary outage.
   {
     const missingModelSettings = { ...settings, model: "gemini-retired-test-model", fallbackModels: "" };
     let calls = 0;
@@ -637,7 +663,7 @@ Business`;
     globalThis.fetch = realFetch;
     check("exhausted 404 chain is non-transient", err instanceof AiError && err.status === 404 && !err.transient, String(err));
     check("exhausted 404 explains that the model was not found", /No configured Gemini model was found/i.test((err as Error)?.message ?? ""), (err as Error)?.message);
-    check("404 tries every distinct candidate once", calls === modelChain(missingModelSettings).length, `calls=${calls}`);
+    check("404 tries each distinct candidate once plus one live-model lookup", calls === modelChain(missingModelSettings).length + 1, `calls=${calls}`);
   }
 
   // F. A 400 is a request-validation error; preserve its response, do not hide it behind model fallbacks.
