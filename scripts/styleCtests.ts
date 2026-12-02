@@ -553,6 +553,20 @@ Business (A)`;
 }
 
 /* ================================================================== */
+/* Single compact GDS row can be parsed without a second segment       */
+/* ================================================================== */
+{
+  console.log("\n[Compact GDS · single row] AF 60V CDG-BOS");
+  const input = "2 AF  60V 08JUN T CDGBOS SS1   110P  305P /DCAF /E";
+  const parsed = parseItineraryText(input);
+  const flight = parsed.flights[0];
+  check("single sell row is recognized by the strict compact-row parser", parsed.fastPath && parsed.flights.length === 1, JSON.stringify(parsed));
+  check("AF 60 route/date/times and booking class V are preserved", flight?.airline === "AF" && flight.number === "60" && flight.origin === "CDG" && flight.dest === "BOS" && flight.date?.day === 8 && flight.date.month === 6 && flight.dep === 790 && flight.arr === 905 && flight.bookingClass === "V", JSON.stringify(flight));
+  const result = convert(input);
+  check("one-way Sabre sells are generated without AI", result.hasOutput && result.outbound === "0AF60V08JUNCDGBOSNN1" && result.individual === "1- 0AF60V08JUNCDGBOSGK1", JSON.stringify(result));
+}
+
+/* ================================================================== */
 /* 10. Gemini 503 -> retry, fallback model, clear message              */
 /* ================================================================== */
 {
@@ -764,7 +778,27 @@ Business (A)`;
     check("400 does not fan out across model IDs", calls === 1, `calls=${calls}`);
   }
 
-  // G. 401 -> fatal, no pointless retries
+  // G. A TTS-only Gemini model's text-modality 400 skips to a text-capable fallback.
+  {
+    const ttsSettings = { ...settings, model: "gemini-2.5-flash-preview-tts", fallbackModels: "" };
+    const attempted: string[] = [];
+    const notes: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const model = String(url).match(/models\/([^:]+):/)?.[1] ?? "unknown";
+      attempted.push(decodeURIComponent(model));
+      if (model.includes("preview-tts")) {
+        return new Response(JSON.stringify({ error: { message: "The requested combination of response modalities (TEXT) is not supported by the model. It accepts the following combination of response modalities: AUDIO" } }), { status: 400 });
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "{}" }] } }] }), { status: 200 });
+    }) as typeof fetch;
+    const result = await callModelWithRetry("text", ttsSettings, { attemptsPerModel: 1, onAttempt: (info) => notes.push(info.message) });
+    globalThis.fetch = realFetch;
+    check("text-incompatible TTS model falls back successfully", result.model === "gemini-3.8-flash", result.model);
+    check("text modality incompatibility skips directly to the next model", attempted.join(",") === "gemini-2.5-flash-preview-tts,gemini-3.8-flash", attempted.join(","));
+    check("UI progress explains the incompatible model fallback", notes.some((message) => /cannot return text/i.test(message)), JSON.stringify(notes));
+  }
+
+  // H. 401 -> fatal, no pointless retries
   {
     let calls = 0;
     globalThis.fetch = (async () => {
