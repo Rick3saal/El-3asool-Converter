@@ -567,6 +567,76 @@ Business (A)`;
 }
 
 /* ================================================================== */
+/* ITA is an airline name alias in copied Google Flights cards         */
+/* ================================================================== */
+{
+  console.log("\n[Google Flights · ITA Airways] LAX-FCO-CTA round trip");
+  const input = `Los Angeles (LAX)
+→
+Catania (CTA)
+Los Angeles (LAX) to Catania (CTA) on Wed, Jun 9
+Los Angeles (LAX)
+→
+Rome (FCO)
+Los Angeles (LAX) to Rome (FCO)
+3:15 PM
+→
+11:55 AM
+3:15 PM to 11:55 AM (11h 40m)
+ITA 621
+Airbus A350
+Business (Z)
+Layover in FCO (1h 25m)
+Rome (FCO)
+→
+Catania (CTA)
+Rome (FCO) to Catania (CTA) on Thu, Jun 10
+1:20 PM
+→
+2:40 PM
+1:20 PM to 2:40 PM (1h 20m)
+ITA 1745
+Airbus A320neo
+Business (Z)
+Catania (CTA)
+→
+Los Angeles (LAX)
+Catania (CTA) to Los Angeles (LAX) on Wed, Jun 30
+Catania (CTA)
+→
+Rome (FCO)
+Catania (CTA) to Rome (FCO)
+6:00 AM
+→
+7:25 AM
+6:00 AM to 7:25 AM (1h 25m)
+ITA 1722
+Airbus A320neo
+Business (P)
+Layover in FCO (2h 5m)
+Rome (FCO)
+→
+Los Angeles (LAX)
+Rome (FCO) to Los Angeles (LAX)
+9:30 AM
+→
+1:15 PM
+9:30 AM to 1:15 PM (12h 45m)
+ITA 620
+Airbus A350
+Business (P)`;
+  const parsed = parseItineraryText(input);
+  const codes = parsed.flights.map((f) => `${f.airline}${f.number}`).join(",");
+  const routes = parsed.flights.map((f) => `${f.origin}-${f.dest}`).join(",");
+  check("all four ITA flights are recognized as AZ locally", codes === "AZ621,AZ1745,AZ1722,AZ620", codes);
+  check("routes and dates are preserved", routes === "LAX-FCO,FCO-CTA,CTA-FCO,FCO-LAX" && parsed.flights.map((f) => f.date?.day).join(",") === "9,10,30,30", JSON.stringify(parsed.flights));
+  check("booking classes and aircraft stay with their legs", parsed.flights.map((f) => `${f.bookingClass}/${f.equip}`).join(",") === "Z/350,Z/32N,P/32N,P/350");
+  check("local conversion produces 2 outbound and 2 inbound legs", parsed.flights.filter((f) => f.direction === "OUT").length === 2 && parsed.flights.filter((f) => f.direction === "IN").length === 2, JSON.stringify(parsed.flights.map((f) => f.direction)));
+  const result = convert(input);
+  check("no AI call is needed for this fully specified itinerary", result.hasOutput && ["1 AZ 621", "2 AZ 1745", "3 AZ 1722", "4 AZ 620"].every((flight) => result.itinerary.includes(flight)), result.itinerary);
+}
+
+/* ================================================================== */
 /* 10. Gemini 503 -> retry, fallback model, clear message              */
 /* ================================================================== */
 {
