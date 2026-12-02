@@ -473,6 +473,86 @@ Business`;
 }
 
 /* ================================================================== */
+/* Google Flights multiline routes and long-gap multi-city directions  */
+/* ================================================================== */
+{
+  console.log("\n[Google Flights · MEX-HKG-LAX] multiline airport arrows, Hainan alias, dated connection");
+  const input = `Mexico City (MEX)
+→
+Hong Kong (HKG)
+Mexico City (MEX) to Hong Kong (HKG) on Mon, Mar 8
+Mexico City (MEX)
+→
+Tijuana (TIJ)
+Mexico City (MEX) to Tijuana (TIJ)
+4:55 AM
+→
+6:30 AM
+4:55 AM to 6:30 AM (3h 35m)
+Hainan 7926
+Boeing 787
+Business (R)
+Stop in TIJ (1h 35m)
+Tijuana (TIJ)
+→
+Beijing (PEK)
+Tijuana (TIJ) to Beijing (PEK)
+8:05 AM
+→
+1:00 PM
+8:05 AM to 1:00 PM on Tue, Mar 9 (12h 55m)
+Hainan 7926
+Boeing 787
+Business (R)
+Layover in PEK (7h 30m)
+Beijing (PEK)
+→
+Hong Kong (HKG) on Tue, Mar 9
+8:30 PM
+→
+12:10 AM
+8:30 PM to 12:10 AM (3h 40m)
+Hong Kong Airlines 307
+Airbus A320
+Business (J)
+Hong Kong (HKG)
+→
+Los Angeles (LAX) on Mon, Mar 29
+Hong Kong (HKG)
+→
+Chengdu (CTU)
+Hong Kong (HKG) to Chengdu (CTU)
+6:40 PM
+→
+9:10 PM
+6:40 PM to 9:10 PM (2h 30m)
+Sichuan Airlines 8396
+Airbus A320neo
+Business (P)
+Change of airport (25h 0m)
+Chengdu (TFU)
+→
+Los Angeles (LAX) on Tue, Mar 30
+10:10 PM
+→
+8:30 PM
+10:10 PM to 8:30 PM on Tue, Mar 30 (13h 20m)
+Sichuan Airlines 3837
+Airbus A350
+Business (A)`;
+  const parsed = parseItineraryText(input);
+  const codes = parsed.flights.map((f) => `${f.airline}${f.number}`);
+  const routes = parsed.flights.map((f) => `${f.origin}-${f.dest}`);
+  check("all five flights are parsed locally", codes.join(",") === "HU7926,HU7926,HX307,3U8396,3U3837", codes.join(","));
+  check("all airports survive multiline route headings and airport change", routes.join(",") === "MEX-TIJ,TIJ-PEK,PEK-HKG,HKG-CTU,TFU-LAX", routes.join(","));
+  check("second Hainan leg departs Mar 8 and arrives Mar 9", parsed.flights[1]?.date?.day === 8 && parsed.flights[1]?.arrDay === 1, JSON.stringify(parsed.flights[1]));
+  check("booking classes and equipment stay with each leg", parsed.flights.map((f) => `${f.bookingClass}/${f.equip}`).join(",") === "R/787,R/787,J/320,P/32N,A/350");
+  check("20-day HKG stay splits 3 outbound from 2 inbound legs", parsed.flights.filter((f) => f.direction === "OUT").length === 3 && parsed.flights.filter((f) => f.direction === "IN").length === 2, JSON.stringify(parsed.flights.map((f) => f.direction)));
+  const result = convert(input);
+  check("local conversion outputs all five legs without AI", (result.itinerary.match(/^\d+\s+[A-Z0-9]{2}\s+\d{1,4}\s/gm) ?? []).length === 5, result.itinerary);
+}
+
+/* ================================================================== */
 /* 10. Gemini 503 -> retry, fallback model, clear message              */
 /* ================================================================== */
 {

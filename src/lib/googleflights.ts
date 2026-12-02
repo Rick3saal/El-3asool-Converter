@@ -88,7 +88,7 @@ function matchOpbyLine(s: string): string | null {
 }
 
 function isLayoverLine(s: string): boolean {
-  return /\blayover\b|\bchange\s+of\s+airports?\b|\bchange\s+planes\b|\bconnection\s+in\b|\bself[- ]transfer\b|\boverflight\b/i.test(
+  return /\blayover\b|\bstop\s+in\b|\bchange\s+of\s+airports?\b|\bchange\s+planes\b|\bconnection\s+in\b|\bself[- ]transfer\b|\boverflight\b/i.test(
     s
   );
 }
@@ -336,9 +336,27 @@ function toLines(text: string): GfLine[] {
   const out: GfLine[] = [];
   const trimField = (s: string) => s.replace(/^[\s·•∙|,;–—-]+|[\s·•∙|,;–—-]+$/g, "");
   const addLines = (fragment: string) => {
-    for (const raw of fragment.split("\n")) {
-      const t = trimField(raw);
-      if (t) out.push(classify(t));
+    const rawLines = fragment.split("\n").map(trimField);
+    for (let i = 0; i < rawLines.length; i++) {
+      const t = rawLines[i];
+      if (!t) continue;
+
+      // Some pasted flight cards place an airport, a standalone arrow, and
+      // the destination on three separate lines. Join only airport endpoints
+      // (never clock pairs) so the normal route/date classifier can read them.
+      const arrow = rawLines[i + 1];
+      const right = rawLines[i + 2];
+      const rightAirport = right?.replace(/\s+on\s+.+$/i, "").trim();
+      if (
+        matchAirportLine(t) &&
+        /^(?:→|->|⇒|➜)$/.test(arrow ?? "") &&
+        rightAirport && matchAirportLine(rightAirport)
+      ) {
+        out.push(classify(`${t} → ${right}`));
+        i += 2;
+      } else {
+        out.push(classify(t));
+      }
     }
   };
   // Split *only* at explicit fare fields. Keep both sides for classification:
@@ -644,12 +662,12 @@ export function parseGoogleFlightsStyleC(text: string): RawFlight[] | null {
      * dated from what the card DOES say about it, in this order:
      *
      *   1. a departure date printed inside this leg's own block;
-     *   2. the arrival date printed for this leg, stepped back over the leg's
-     *      own overnight offset — "3:05 pm - 5:40 am / Arrives Fri, Mar 19"
-     *      can only be a leg that departs Mar 18;
-     *   3. the previous leg's arrival, when this leg is its connection — the
-     *      printed layover time when there is one, otherwise the clocks;
-     *   4. the last date seen above (legacy behaviour).
+     *   2. an exact printed connection time, which anchors this departure at
+     *      the previous leg's arrival even when the arrival date is in the
+     *      destination's timezone;
+     *   3. the arrival date printed for this leg, stepped back over its own
+     *      overnight offset;
+     *   4. the previous leg's arrival / last date seen above (legacy behavior).
      */
     const overnight = Math.max(
       arrOff - depOff,
@@ -658,19 +676,19 @@ export function parseGoogleFlightsStyleC(text: string): RawFlight[] | null {
     );
     const explicitArrival = chosenTimerange?.arrivalDate ?? arrivalDateLine;
     let date: ParsedDate | undefined;
+    const exactConnection = afterLayover && prevArrival && dep !== undefined &&
+      layoverMin !== undefined && (prevArrival.min + layoverMin) % 1440 === dep;
     if (ownDate) {
       date = addDays(ownDate, depOff);
+    } else if (exactConnection && prevArrival && dep !== undefined && layoverMin !== undefined) {
+      // A printed layover that matches the clocks anchors the departure date,
+      // even if the leg's arrival date is in a different timezone.
+      const days = Math.floor((prevArrival.min + layoverMin) / 1440);
+      date = addDays(prevArrival.date, days);
     } else if (explicitArrival) {
       date = addDays(explicitArrival, -overnight);
     } else if (afterLayover && prevArrival && dep !== undefined) {
-      let days: number;
-      if (layoverMin !== undefined && (prevArrival.min + layoverMin) % 1440 === dep) {
-        // the card printed the connection time: it dates the leg exactly,
-        // even for a layover that runs longer than a day
-        days = Math.floor((prevArrival.min + layoverMin) / 1440);
-      } else {
-        days = dep < prevArrival.min ? 1 : 0;
-      }
+      const days = dep < prevArrival.min ? 1 : 0;
       date = addDays(prevArrival.date, days);
     } else if (journeyDate) {
       date = addDays(journeyDate, depOff);
