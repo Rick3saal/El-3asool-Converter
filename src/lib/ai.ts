@@ -111,6 +111,7 @@ export function modelChain(s: AiSettings): string[] {
 export class AiError extends Error {
   readonly status?: number;
   readonly transient: boolean;
+  readonly timedOut: boolean;
   readonly model?: string;
   /** true when the key/permissions are wrong — retrying other models is pointless */
   readonly fatal: boolean;
@@ -125,12 +126,14 @@ export class AiError extends Error {
       model?: string;
       fatal?: boolean;
       retryAfterSec?: number;
+      timedOut?: boolean;
     } = {}
   ) {
     super(message);
     this.name = "AiError";
     this.status = opts.status;
     this.transient = opts.transient ?? false;
+    this.timedOut = opts.timedOut ?? false;
     this.model = opts.model;
     this.fatal = opts.fatal ?? false;
     this.retryAfterSec = opts.retryAfterSec;
@@ -186,11 +189,18 @@ export interface AiAttemptInfo {
   message: string;
 }
 
+export const AI_REQUEST_TIMEOUT_MS = 12_000;
+export const AI_TOTAL_TIMEOUT_MS = 30_000;
+
 export interface AiRunOptions {
   /** max attempts per model (default 3) */
   attemptsPerModel?: number;
   /** base backoff delay in ms (default 700) */
   baseDelayMs?: number;
+  /** per HTTP request deadline (default 12 seconds) */
+  requestTimeoutMs?: number;
+  /** total extraction deadline across retries/models (default 30 seconds) */
+  totalTimeoutMs?: number;
   /** progress/telemetry hook — lets the UI say "retrying…" instead of showing a raw 503 */
   onAttempt?: (info: AiAttemptInfo) => void;
   /** injectable sleep (tests) */
@@ -198,6 +208,27 @@ export interface AiRunOptions {
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+async function retrySleep(ms: number, sleep: (duration: number) => Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) throw new AiError("AI request exceeded its time limit.", { transient: true, timedOut: true });
+  if (sleep !== defaultSleep) {
+    await sleep(ms);
+    if (signal.aborted) throw new AiError("AI request exceeded its time limit.", { transient: true, timedOut: true });
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      reject(new AiError("AI request exceeded its time limit.", { transient: true, timedOut: true }));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 /** Exponential backoff with jitter, honouring a Retry-After header when present. */
 export function backoffDelay(attempt: number, base: number, retryAfterSec?: number): number {
@@ -433,14 +464,57 @@ export function toRawFlights(json: { flights?: AiFlightJson[] }): RawFlight[] {
 /* Provider calls                                                      */
 /* ------------------------------------------------------------------ */
 
-async function callGemini(text: string, s: AiSettings, model?: string): Promise<string> {
+async function fetchAiRequest(
+  url: string,
+  init: RequestInit,
+  parentSignal: AbortSignal,
+  timeoutMs: number
+): Promise<Response> {
+  const requestController = new AbortController();
+  let requestTimedOut = false;
+  const abortFromParent = () => requestController.abort();
+  if (parentSignal.aborted) abortFromParent();
+  else parentSignal.addEventListener("abort", abortFromParent, { once: true });
+  const timer = setTimeout(() => {
+    requestTimedOut = true;
+    requestController.abort();
+  }, timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: requestController.signal });
+  } catch (error) {
+    if (parentSignal.aborted) {
+      throw new AiError("AI Assist exceeded the 30-second time limit; the local conversion is still available.", {
+        transient: true,
+        timedOut: true,
+      });
+    }
+    if (requestTimedOut) {
+      throw new AiError(`AI request timed out after ${Math.round(timeoutMs / 1000)} seconds.`, {
+        transient: true,
+        timedOut: true,
+      });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    parentSignal.removeEventListener("abort", abortFromParent);
+  }
+}
+
+async function callGemini(
+  text: string,
+  s: AiSettings,
+  model: string | undefined,
+  signal: AbortSignal,
+  timeoutMs: number
+): Promise<string> {
   const useModel = model || s.model || "gemini-3.6-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     useModel
   )}:generateContent?key=${encodeURIComponent(s.apiKey)}`;
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await fetchAiRequest(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -448,8 +522,9 @@ async function callGemini(text: string, s: AiSettings, model?: string): Promise<
         contents: [{ role: "user", parts: [{ text }] }],
         generationConfig: { responseMimeType: "application/json", temperature: 0 },
       }),
-    });
+    }, signal, timeoutMs);
   } catch (e) {
+    if (e instanceof AiError) throw e;
     // network/DNS/CORS drop — transient, never an itinerary problem
     throw new AiError(e instanceof Error ? e.message : "Network error", {
       transient: true,
@@ -472,12 +547,18 @@ async function callGemini(text: string, s: AiSettings, model?: string): Promise<
   return out;
 }
 
-async function callOpenAI(text: string, s: AiSettings, model?: string): Promise<string> {
+async function callOpenAI(
+  text: string,
+  s: AiSettings,
+  model: string | undefined,
+  signal: AbortSignal,
+  timeoutMs: number
+): Promise<string> {
   const base = (s.provider === "custom" && s.baseUrl ? s.baseUrl : "https://api.openai.com/v1").replace(/\/$/, "");
   const useModel = model || s.model || "gpt-4o-mini";
   let res: Response;
   try {
-    res = await fetch(`${base}/chat/completions`, {
+    res = await fetchAiRequest(`${base}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -492,8 +573,9 @@ async function callOpenAI(text: string, s: AiSettings, model?: string): Promise<
           { role: "user", content: text },
         ],
       }),
-    });
+    }, signal, timeoutMs);
   } catch (e) {
+    if (e instanceof AiError) throw e;
     throw new AiError(e instanceof Error ? e.message : "Network error", {
       transient: true,
       model: useModel,
@@ -558,80 +640,97 @@ export async function callModelWithRetry(
   const baseDelay = opts.baseDelayMs ?? 700;
   const sleep = opts.sleep ?? defaultSleep;
   const models = modelChain(settings);
-
+  const timeoutMs = Math.max(1, opts.totalTimeoutMs ?? AI_TOTAL_TIMEOUT_MS);
+  const requestTimeoutMs = Math.max(1, opts.requestTimeoutMs ?? AI_REQUEST_TIMEOUT_MS);
+  const controller = new AbortController();
+  const totalTimer = setTimeout(() => controller.abort(), timeoutMs);
   let lastError: AiError | null = null;
 
-  for (const model of models) {
-    for (let attempt = 1; attempt <= attemptsPerModel; attempt++) {
-      try {
-        const content =
-          settings.provider === "gemini"
-            ? await callGemini(text, settings, model)
-            : await callOpenAI(text, settings, model);
-        return { content, model };
-      } catch (e) {
-        const err =
-          e instanceof AiError
+  try {
+    for (const model of models) {
+      for (let attempt = 1; attempt <= attemptsPerModel; attempt++) {
+        if (controller.signal.aborted) {
+          throw new AiError(`AI Assist timed out after ${Math.round(timeoutMs / 1000)} seconds. The local conversion is still available.`, {
+            transient: true,
+            timedOut: true,
+          });
+        }
+        try {
+          const content = settings.provider === "gemini"
+            ? await callGemini(text, settings, model, controller.signal, requestTimeoutMs)
+            : await callOpenAI(text, settings, model, controller.signal, requestTimeoutMs);
+          return { content, model };
+        } catch (e) {
+          if (controller.signal.aborted) {
+            throw new AiError(`AI Assist timed out after ${Math.round(timeoutMs / 1000)} seconds. The local conversion is still available.`, {
+              transient: true,
+              timedOut: true,
+            });
+          }
+          const err = e instanceof AiError
             ? e
             : new AiError(e instanceof Error ? e.message : String(e), { model, transient: false });
-        lastError = err;
+          lastError = err;
 
-        // wrong key / no access: stop everything, nothing else can succeed
-        if (err.fatal) throw err;
+          // wrong key / no access: stop everything, nothing else can succeed
+          if (err.fatal) throw err;
 
-        // model not available for this key: move straight to the next model
-        if (err.status !== undefined && isModelUnavailableStatus(err.status)) {
+          // model not available for this key: move straight to the next model
+          if (err.status !== undefined && isModelUnavailableStatus(err.status)) {
+            opts.onAttempt?.({
+              model,
+              attempt,
+              status: err.status,
+              message: `Model "${model}" is unavailable — trying the next model.`,
+            });
+            break;
+          }
+
+          if (!err.transient) throw err;
+
+          const isLastAttempt = attempt === attemptsPerModel;
+          if (isLastAttempt) {
+            opts.onAttempt?.({
+              model,
+              attempt,
+              status: err.status,
+              message: `"${model}" is busy — trying the next model.`,
+            });
+            break;
+          }
+          const wait = backoffDelay(attempt, baseDelay, err.retryAfterSec);
           opts.onAttempt?.({
             model,
             attempt,
             status: err.status,
-            message: `Model "${model}" is unavailable — trying the next model.`,
+            willRetryInMs: wait,
+            message: `AI is busy (${err.status ?? "network"}) — retrying in ${Math.round(wait / 100) / 10}s…`,
           });
-          break;
+          await retrySleep(wait, sleep, controller.signal);
         }
-
-        if (!err.transient) throw err;
-
-        const isLastAttempt = attempt === attemptsPerModel;
-        if (isLastAttempt) {
-          opts.onAttempt?.({
-            model,
-            attempt,
-            status: err.status,
-            message: `"${model}" is busy — trying the next model.`,
-          });
-          break;
-        }
-        const wait = backoffDelay(attempt, baseDelay, err.retryAfterSec);
-        opts.onAttempt?.({
-          model,
-          attempt,
-          status: err.status,
-          willRetryInMs: wait,
-          message: `AI is busy (${err.status ?? "network"}) — retrying in ${Math.round(wait / 100) / 10}s…`,
-        });
-        await sleep(wait);
       }
     }
-  }
 
-  if (lastError?.status === 404) {
+    if (lastError?.status === 404) {
+      throw new AiError(
+        `No configured ${settings.provider === "gemini" ? "Gemini" : "provider"} model was found (last 404 from ${lastError.model || "the selected model"}). Choose an available model in AI Assist or verify the key's model access.`,
+        { status: 404, transient: false, model: lastError.model }
+      );
+    }
+    if (lastError?.status === 400) {
+      throw new AiError(lastError.message, {
+        status: 400,
+        transient: false,
+        model: lastError.model,
+      });
+    }
     throw new AiError(
-      `No configured ${settings.provider === "gemini" ? "Gemini" : "provider"} model was found (last 404 from ${lastError.model || "the selected model"}). Choose an available model in AI Assist or verify the key's model access.`,
-      { status: 404, transient: false, model: lastError.model }
+      "AI Assist is temporarily unavailable — the model is overloaded right now. Your itinerary is fine; try again shortly or use the local parser result.",
+      { status: lastError?.status, transient: lastError?.transient ?? true, model: lastError?.model }
     );
+  } finally {
+    clearTimeout(totalTimer);
   }
-  if (lastError?.status === 400) {
-    throw new AiError(lastError.message, {
-      status: 400,
-      transient: false,
-      model: lastError.model,
-    });
-  }
-  throw new AiError(
-    "AI Assist is temporarily unavailable — the model is overloaded right now. Your itinerary is fine; try again shortly or use the local parser result.",
-    { status: lastError?.status, transient: lastError?.transient ?? true, model: lastError?.model }
-  );
 }
 
 /** Send text to the configured AI provider and return structured flights. */

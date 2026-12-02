@@ -163,7 +163,12 @@ function mergeOcrLines(lines: OcrLine[]): string {
   return merged.sort((a, b) => a.y - b.y || a.x - b.x).map((line) => line.text).join("\n");
 }
 
-function needsFinePrintPass(text: string): boolean {
+export function needsFinePrintPass(text: string): boolean {
+  // Compact Sabre/GDS screenshots have no city-name route headings, but their
+  // booking rows are dense and easy to confuse at full-page scale. Always
+  // re-read these as high-resolution strips so digits/codes get a second pass.
+  const gdsRows = text.match(/^\s*\d+\s+[A-Z0-9]{2}\s*\*?\s*\d{1,4}\s+[A-Z]\s+\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\b/gim)?.length ?? 0;
+  if (gdsRows >= 2) return true;
   const routeRows = text.match(/\([A-Z]{3}\)\s*(?:to|→)\s*[^\n]*?\([A-Z]{3}\)/gi)?.length ?? 0;
   if (routeRows < 1) return false;
   // Flight references are commonly printed as IATA code + number. Do not let

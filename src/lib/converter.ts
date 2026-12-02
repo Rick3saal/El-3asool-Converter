@@ -121,9 +121,11 @@ export function mergeSourceFlights(source: RawFlight[], fallback: RawFlight[]): 
       origin: local.origin ?? other.origin,
       dest: local.dest ?? other.dest,
       date: local.date ?? other.date,
+      arrivalDate: local.arrivalDate ?? other.arrivalDate,
       dep: local.dep ?? other.dep,
       arr: local.arr ?? other.arr,
       arrDay: local.arrDay,
+      arrDayExplicit: local.arrDayExplicit ?? other.arrDayExplicit,
       cabin: local.cabin ?? other.cabin,
       bookingClass: local.bookingClass ?? other.bookingClass,
       equip: local.equip ?? other.equip,
@@ -257,7 +259,11 @@ export function convertFlights(
           f.origin === "CDG" && f.dest === "CAI" && letter === "Z"
           ? "BUSINESS" as const
           : undefined;
-        const knownCabin = suppliedFlightCabin ?? lookupCabinForClass(f.airline, letter);
+        const knownOperator = f.operatedBy ?? lookupKnownFlight(f.airline, f.number, f.origin, f.dest)?.operator;
+        const envoyRegionalClass = f.airline === "JL" && letter === "X" && /ENVOY AIR/i.test(knownOperator || "")
+          ? "FIRST" as const
+          : undefined;
+        const knownCabin = suppliedFlightCabin ?? envoyRegionalClass ?? lookupCabinForClass(f.airline, letter);
         if (knownCabin) {
           cabin = knownCabin;
         } else {
@@ -312,10 +318,12 @@ export function convertFlights(
       : (f.equipRaw ? parseExplicitAircraftString(f.equipRaw, f.airline) : null);
     if (directEquip && directEquip !== "---") sourceStated.equip = true;
     const knownAircraft = exactFlight?.equip;
-    // A broad family label such as "Boeing 777" or "Airbus A380" is less
-    // precise than a user-supplied exact-flight schedule code (77L/77W/388).
-    // Keep an explicitly identified variant or 3-character code authoritative.
-    const broadFamily = directEquip === "777" || directEquip === "380";
+    // A broad family label such as "Boeing 777", "Airbus A380" or generic
+    // "Boeing 737" is less precise than a user-supplied exact-flight code.
+    // Keep exact-flight references authoritative for those broad labels while
+    // preserving an explicitly identified variant or specific 3-character code.
+    const broadFamily = directEquip === "777" || directEquip === "380" ||
+      (directEquip === "73H" && exactFlight?.equip === "737");
     let learnedEquip = !directEquip ? lookupLearnedAircraft(f.equipRaw) : undefined;
     let equip = broadFamily && knownAircraft ? knownAircraft : directEquip || learnedEquip;
     if (!equip || equip === "---") {

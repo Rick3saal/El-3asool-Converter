@@ -12,6 +12,9 @@ export function cleanOperator(raw: string): string | null {
   // Only strip trailing codeshare flight references and stray punctuation.
   let op = raw
     .replace(/\s*\([^)]*\)\s*/g, " ")
+    // Google Flights sometimes appends Horizon Air's display brand; the
+    // operating carrier is Horizon Air, not a separate "As AlaskaHorizon" entity.
+    .replace(/\s+as\s+alaskahorizon\b.*$/i, "")
     .replace(/\s+as\s+flight\b.*$/i, "")
     .replace(/\s+(?:flight|flt)\s*[A-Z]{0,3}\s*\d{1,4}\s*$/i, "")
     .replace(/[.。,;:]+$/, "")

@@ -975,7 +975,9 @@ export default function App() {
         setAiRetry("");
         // A temporarily overloaded model must never look like a converter or
         // itinerary failure, and never corrupts the local parser's result.
-        if (e instanceof AiError && e.transient) {
+        if (e instanceof AiError && e.timedOut) {
+          setAiError("⏱️ AI Assist timed out after 30 seconds and was stopped. Your local conversion is still available; you can retry AI later.");
+        } else if (e instanceof AiError && e.transient) {
           setAiError(
             e.status === 503 || e.status === undefined
               ? "🧭 AI Assist is temporarily unavailable (the model is overloaded). This is not a problem with your itinerary or the converter — the local result below is unaffected. Try again in a moment."

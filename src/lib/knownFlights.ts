@@ -170,6 +170,15 @@ export const KNOWN_FLIGHTS: KnownFlight[] = [
   { airline: "TC", flightNumber: "145", origin: "ARK", dest: "ZNZ", operator: "AIR TANZANIA", equip: "DH8", elapsed: 60 },
   { airline: "QR", flightNumber: "1488", origin: "ZNZ", dest: "DOH", operator: "QATAR AIRWAYS", equip: "787", elapsed: 335 },
   { airline: "QR", flightNumber: "737", origin: "DOH", dest: "SFO", operator: "QATAR AIRWAYS", equip: "350", elapsed: 995 },
+  // User-provided tracker references for the JAL/Envoy four-leg Sabre itinerary.
+  // Schedule equipment varies; these are local estimates, not live assignments.
+  { airline: "JL", flightNumber: "8352", origin: "BWI", dest: "ORD", operator: "ENVOY AIR AS AMERICAN EAGLE", equip: "175", elapsed: 157 },
+  { airline: "JL", flightNumber: "9", origin: "ORD", dest: "HND", equip: "77W", elapsed: 800 },
+  { airline: "JL", flightNumber: "10", origin: "HND", dest: "ORD", equip: "77W", elapsed: 710 },
+  { airline: "JL", flightNumber: "7686", origin: "ORD", dest: "BWI", operator: "ENVOY AIR AS AMERICAN EAGLE", equip: "175", elapsed: 126 },
+  // User-provided aircraft/operator details from the ELP-DFW-ICN-SGN itinerary.
+  { airline: "AA", flightNumber: "2902", origin: "ELP", dest: "DFW", operator: "AMERICAN AIRLINES", equip: "737" },
+  { airline: "AS", flightNumber: "2170", origin: "SEA", dest: "ELP", operator: "HORIZON AIR", equip: "175" },
   // User-provided tracker prior for AF 570; equipment varies seasonally and is
   // an estimate, not a live-verified assignment.
   { airline: "AF", flightNumber: "570", origin: "CDG", dest: "CAI", operator: "AIR FRANCE", equip: "789", elapsed: 260 },

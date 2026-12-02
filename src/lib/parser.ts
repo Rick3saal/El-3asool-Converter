@@ -8,7 +8,7 @@
 import { RawFlight, ParsedDate, Cabin, Issue } from "./types";
 import { airlineFromName, isAirlineCode, AIRLINE_NAMES } from "./airlines";
 import { findAircraftTokens, parseExplicitAircraftString } from "./aircraft";
-import { cityToCode, inferLocalArrivalDayOffset, sameCity } from "./airports";
+import { cityToCode, inferLocalArrivalDayOffset, sameCity, tzOffsetMinutes } from "./airports";
 import { lookupFlightKnowledge } from "./learning";
 import { lookupKnownFlight } from "./knownFlights";
 import { CABIN_NAME, cabinFromName, ENCLOSED_CLASS, LABELLED_CLASS, lookupCabinForClass } from "./cabinClasses";
@@ -58,6 +58,17 @@ export function ocrCleanText(t: string): string {
   s = s.replace(/(?<=:|\d)[Oo](\d)/g, "0$1");
   s = s.replace(/(\d)[lI|](?=:|\d)/g, "$11");
   s = s.replace(/(?<=:|\d)[lI|](\d)/g, "1$1");
+  // A stray duplicated glyph can turn a four-digit GDS clock into five digits
+  // (e.g. 10088A). If dropping only the final OCR digit yields a valid clock,
+  // retain the recoverable time rather than discarding the entire flight.
+  s = s.replace(/\b(\d{5})([AP])\b/gi, (match, digits: string, suffix: string) => {
+    const candidate = digits.slice(0, -1);
+    const hour = Number(candidate.slice(0, -2));
+    const minute = Number(candidate.slice(-2));
+    return hour >= 1 && hour <= 12 && minute <= 59 ? `${candidate}${suffix}` : match;
+  });
+  // In Sabre dates, OCR can read a leading zero as B/O (e.g. B3FEB).
+  s = s.replace(new RegExp(`\\b[BO](?=\\d{1,2}(?:${MON3})\\b)`, "gi"), "0");
   // A zero in an elapsed-time string is often read as O (e.g. "24h Om").
   s = s.replace(/\b(\d{1,2})\s*h\s*[Oo]\s*m\b/gi, (_match, hours: string) => `${hours}h 0m`);
   // The superscript +1 on overnight arrivals is sometimes OCR'd as "*!".
@@ -107,6 +118,8 @@ export function cleanOperator(raw: string): string | null {
   // Only strip trailing codeshare flight references and stray punctuation.
   let op = raw
     .replace(/\s*\([^)]*\)\s*/g, " ")
+    // Strip the appended Google Flights brand label when Horizon Air is already named.
+    .replace(/\s+as\s+alaskahorizon\b.*$/i, "")
     .replace(/\s+as\s+flight\b.*$/i, "")
     .replace(/\s+(?:flight|flt)\s*[A-Z]{0,3}\s*\d{1,4}\s*$/i, "")
     .replace(/[.。,;:]+$/, "")
@@ -543,6 +556,8 @@ interface Work {
   arrDayExplicit: boolean;
   /** arrival-day offset derived from a printed arrival date (e.g. "on Tue, Mar 16") */
   arrDayFromDate?: boolean;
+  /** Explicit local arrival date when the source gives one after the arrival time. */
+  arrivalDate?: ParsedDate;
   /** the source printed a date inside THIS flight's own block */
   dateExplicit?: boolean;
   cabin?: Cabin;
@@ -1097,7 +1112,10 @@ function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
         const toLast = scored
           .filter((s) => s.toLast < s.toFirst)
           .sort((a, b) => a.toLast - b.toLast);
-        depTok = toFirst[0]?.d ?? dateToks[0];
+        // A date nearest to (and printed after) the arrival clock belongs to
+        // the arrival, not the departure. Do not fall back to it as the leg's
+        // departure date when no date is attached to the first clock.
+        depTok = toFirst[0]?.d;
         arrDateTok = toLast[0]?.d;
       } else {
         depTok = dateToks.slice().sort((a, b) => tokDist(a, core) - tokDist(b, core))[0];
@@ -1107,11 +1125,17 @@ function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
         // printed inside this flight's own block — authoritative
         w.dateExplicit = true;
       }
-      if (arrDateTok && w.date) {
-        const diff = dateGapDays(w.date, { day: arrDateTok.day!, month: arrDateTok.month! });
-        if (diff !== null && diff >= 1 && diff <= 2) {
-          w.arrDay = diff as 1 | 2;
-          w.arrDayFromDate = true;
+      if (arrDateTok) {
+        const arrivalDate = { day: arrDateTok.day!, month: arrDateTok.month!, raw: arrDateTok.raw };
+        const diff = w.date ? dateGapDays(w.date, arrivalDate) : null;
+        // Keep a plausible arrival date for later connection-date inheritance;
+        // unrelated dates from a neighboring card/header must not attach here.
+        if (!w.date || (diff !== null && diff >= 0 && diff <= 2)) {
+          w.arrivalDate = arrivalDate;
+          if (diff !== null && diff >= 1 && diff <= 2) {
+            w.arrDay = diff as 1 | 2;
+            w.arrDayFromDate = true;
+          }
         }
       }
     } else {
@@ -1383,6 +1407,7 @@ function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
     }
   }
 
+  repairConnectedAirportOcr(deduped);
   deduped.forEach((w, idx) => (w.order = idx));
 
   /* Apply direction hints from detected headings: flights whose flight-number
@@ -1411,6 +1436,55 @@ function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
   return { works: deduped, issues };
 }
 
+/**
+ * Repair a one-character OCR error at a connection when the neighboring leg
+ * supplies a known airport code (e.g. ORD read as ORC, HND as HNC). Only
+ * change an unknown code to a known timezone-backed code; never merge two
+ * valid airports merely because their codes look similar.
+ */
+function repairConnectedAirportOcr<T extends {
+  airline: string;
+  origin?: string;
+  dest?: string;
+  date?: ParsedDate;
+  arrivalDate?: ParsedDate;
+  dep?: number;
+  arr?: number;
+  arrDay: 0 | 1 | 2;
+  arrDayExplicit?: boolean;
+  arrDayFromDate?: boolean;
+}>(flights: T[]): void {
+  const oneCharacterApart = (a: string, b: string) =>
+    a.length === 3 && b.length === 3 && [...a].filter((char, index) => char !== b[index]).length === 1;
+  const routeCorrected = new Set<T>();
+  for (let i = 1; i < flights.length; i++) {
+    const prev = flights[i - 1];
+    const cur = flights[i];
+    if (prev.airline !== cur.airline || !prev.dest || !cur.origin || prev.dest === cur.origin || !oneCharacterApart(prev.dest, cur.origin)) continue;
+    const prevKnown = tzOffsetMinutes(prev.dest) !== null;
+    const curKnown = tzOffsetMinutes(cur.origin) !== null;
+    if (prevKnown === curKnown) continue;
+    if (prevKnown) {
+      cur.origin = prev.dest;
+      routeCorrected.add(cur);
+    } else {
+      prev.dest = cur.origin;
+      routeCorrected.add(prev);
+    }
+  }
+  // The corrected airport timezone may change whether an arrival crossed a
+  // local calendar date. Recompute only inferred offsets; explicit markers and
+  // printed arrival dates remain authoritative.
+  for (const flight of routeCorrected) {
+    if (flight.arrDayExplicit || flight.arrDayFromDate) continue;
+    if (!flight.origin || !flight.dest || flight.dep === undefined || flight.arr === undefined || !flight.date) continue;
+    const printedArrivalGap = flight.arrivalDate ? dateGapDays(flight.date, flight.arrivalDate) : null;
+    flight.arrDay = printedArrivalGap !== null && printedArrivalGap >= 0 && printedArrivalGap <= 2
+      ? printedArrivalGap as 0 | 1 | 2
+      : inferLocalArrivalDayOffset(flight.origin, flight.dest, flight.dep, flight.arr, flight.date.month);
+  }
+}
+
 function clsHasKeyword(text: string, t: Tok): boolean {
   const slice = text.slice(Math.max(0, t.start - 90), Math.min(text.length, t.end + 10));
   return /\b(booking|fare|rbd|reservation|class)\b/i.test(slice);
@@ -1421,6 +1495,7 @@ function mergeWork(target: Work, w: Work) {
   if (!target.origin) target.origin = w.origin;
   if (!target.dest) target.dest = w.dest;
   if (!target.date) target.date = w.date;
+  if (!target.arrivalDate) target.arrivalDate = w.arrivalDate;
   if (target.dep === undefined) {
     target.dep = w.dep;
     target.depTokPos = w.depTokPos;
@@ -1513,9 +1588,29 @@ export interface Directional {
 export function splitDirections<T extends Directional>(items: T[]): { out: T[]; inn: T[] } {
   if (items.length === 0) return { out: [], inn: [] };
 
-  // 0) Heading-hint driven split. Walk the items and split at the first
-  //    transition from OUT→IN in the explicit hints. Hints that re-declare
-  //    OUT after an IN are ignored (the first IN stays the boundary).
+  // A round trip returns to its origin. First identify a decisive long-stay
+  // boundary from the largest gap between flights. OCR/search-card direction
+  // headings can be positioned before the wrong leg when the visual reading
+  // order differs from the itinerary order; on a dated round trip, a large
+  // ground gap is stronger evidence than that misattached hint.
+  const home = items[0].origin;
+  const last = items[items.length - 1];
+  const isRoundTrip = !!home && !!last.dest && last.dest === home;
+  let roundTripSplit = -1;
+  let roundTripGap = -Infinity;
+  if (isRoundTrip && items.length >= 2) {
+    for (let i = 1; i < items.length; i++) {
+      const gap = dateGapDays(items[i - 1].date, items[i].date);
+      if (gap !== null && gap > roundTripGap) {
+        roundTripGap = gap;
+        roundTripSplit = i;
+      }
+    }
+  }
+
+  // 0) Heading-hint driven split, except when a round trip has a clearly
+  //    stronger long-stay boundary elsewhere. Hints that re-declare OUT after
+  //    an IN are ignored (the first IN stays the boundary).
   const anyHint = items.some((f) => f.directionHint);
   if (anyHint) {
     let split = -1;
@@ -1523,38 +1618,22 @@ export function splitDirections<T extends Directional>(items: T[]): { out: T[]; 
       if (items[i].directionHint === "IN") { split = i; break; }
     }
     if (split > 0) {
+      const splitAt = isRoundTrip && roundTripSplit > 0 && roundTripGap >= 2 && roundTripSplit !== split
+        ? roundTripSplit
+        : split;
       const out: T[] = [];
       const inn: T[] = [];
-      items.forEach((w, i) => (i < split ? out.push(w) : inn.push(w)));
+      items.forEach((w, i) => (i < splitAt ? out.push(w) : inn.push(w)));
       return { out, inn };
     }
   }
 
-  const home = items[0].origin;
-  const last = items[items.length - 1];
-  const isRoundTrip = !!home && !!last.dest && last.dest === home;
-
-  // A round trip returns to its origin. The return journey begins after the
-  // longest stay on the ground (the destination holiday/meeting), which shows
-  // up as the largest date gap between consecutive flights. This is the only
-  // reliable signal when the return uses a different airport in the same city
-  // (e.g. Osaka ITM→KIX) so routing continuity alone is not enough.
-  if (isRoundTrip && items.length >= 2) {
-    let bestIdx = -1;
-    let bestGap = -Infinity;
-    for (let i = 1; i < items.length; i++) {
-      const gap = dateGapDays(items[i - 1].date, items[i].date);
-      if (gap !== null && gap > bestGap) {
-        bestGap = gap;
-        bestIdx = i;
-      }
-    }
-    if (bestIdx > 0 && bestGap >= 2) {
-      const out: T[] = [];
-      const inn: T[] = [];
-      items.forEach((w, i) => (i < bestIdx ? out.push(w) : inn.push(w)));
-      return { out, inn };
-    }
+  // When no useful heading hint exists, use the round trip's largest gap.
+  if (roundTripSplit > 0 && roundTripGap >= 2) {
+    const out: T[] = [];
+    const inn: T[] = [];
+    items.forEach((w, i) => (i < roundTripSplit ? out.push(w) : inn.push(w)));
+    return { out, inn };
   }
 
   const visitedDest = new Set<string>();
@@ -1662,6 +1741,7 @@ function parseCompactGdsRows(text: string): RawFlight[] | null {
       arr,
       arrTimeMarker: m[8].toUpperCase().endsWith("N") ? "N" : undefined,
       arrDay,
+      arrDayExplicit: arrDayMarker === 1 || arrDayMarker === 2 || explicitGap !== null,
       bookingClass: m[3]?.toUpperCase(),
       elapsedExplicit: false,
       order: raw.length,
@@ -1685,6 +1765,7 @@ function parseCompactGdsRows(text: string): RawFlight[] | null {
     }
   }
 
+  repairConnectedAirportOcr(raw);
   const { out, inn } = splitDirections(raw);
   const flights = [...out, ...inn];
   flights.forEach((flight, index) => {
@@ -1778,9 +1859,11 @@ export function parsePreprocessedItinerary(text: string): ParseResult {
     dest: w.dest,
     date: w.date,
     dateExplicit: w.dateExplicit,
+    arrivalDate: w.arrivalDate,
     dep: w.dep,
     arr: w.arr,
     arrDay: w.arrDay,
+    arrDayExplicit: w.arrDayExplicit,
     cabin: w.cabin,
     bookingClass: w.bookingClass,
     hasStarFlag: w.hasStarFlag,
