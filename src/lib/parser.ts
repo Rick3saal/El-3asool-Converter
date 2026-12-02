@@ -1713,7 +1713,11 @@ function parseCompactGdsRows(text: string): RawFlight[] | null {
   const candidateLines = sourceLines.filter((line) =>
     /^\s*\d+\s+[A-Z0-9]{2}\s*\*?\s*\d{1,4}/i.test(line)
   );
-  if (candidateLines.length < 2) return null;
+  if (candidateLines.length === 0) return null;
+  // A single row is still authoritative when it has an explicit GDS sell
+  // status. Require the row parser to validate the complete route/date/times
+  // before accepting it, so ordinary text cannot be mistaken for a sell.
+  if (candidateLines.length === 1 && !/\b(?:SS|HK|NN|UC)\d+\b/i.test(candidateLines[0])) return null;
 
   const rowRe = /^\s*\d+\s+([A-Z0-9]{2})\s*\*?\s*(\d{1,4})\s*([A-Z])?\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC))\s+(?:[A-Z]\s+)?([A-Z]{3})\s*([A-Z]{3})\*?\s*(?:(?:SS|HK|NN|UC)\d+\s*)?(\d{3,4}[AP])\s+(\d{3,4}[APN])(?:¥([12]))?(?:\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)))?/i;
   const raw: RawFlight[] = [];
