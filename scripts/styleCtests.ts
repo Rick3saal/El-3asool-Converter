@@ -528,6 +528,24 @@ Business`;
     check("retried across attempts and models", calls >= 4, `calls=${calls}`);
   }
 
+  // A2. A provider that never settles is canceled by the total deadline.
+  {
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new Error("request aborted")), { once: true });
+    })) as typeof fetch;
+    const started = Date.now();
+    let err: unknown = null;
+    try {
+      await callModelWithRetry("some itinerary", settings, { totalTimeoutMs: 25, requestTimeoutMs: 1000 });
+    } catch (e) {
+      err = e;
+    }
+    const elapsed = Date.now() - started;
+    globalThis.fetch = realFetch;
+    check("hung provider request is canceled at the overall deadline", err instanceof AiError && (err as InstanceType<typeof AiError>).timedOut, String(err));
+    check("overall AI deadline returns promptly", elapsed < 500, `elapsed=${elapsed}ms`);
+  }
+
   // B. 503 once, then success -> recovers silently
   {
     let calls = 0;
