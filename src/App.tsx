@@ -1662,10 +1662,13 @@ export default function App() {
               {ai.enabled && (
                 <div className="mt-3 flex items-center justify-between border-t border-honey/15 pt-3">
                   <span className="text-[11.5px] text-amber-200/80">
-                    🌐 Look up missing aircraft &amp; cabins online
+                    {ai.provider === "gemini"
+                      ? "🌐 Use Google Search for airline codes, aircraft & booking classes"
+                      : "🌐 Use online lookup for missing aircraft & booking classes"}
                     <span className="ml-1.5 text-[10.5px] text-amber-200/50">
-                      (Gemini + Google Search — fills the “---” equipment and resolves unknown
-                      booking-class letters; it does not search airline codes)
+                      ({ai.provider === "gemini"
+                        ? "for unfamiliar layouts and missing/unknown details; results are best-effort and may need verification"
+                        : "Google Search grounding is Gemini-only; other providers use model knowledge"})
                     </span>
                   </span>
                   <button

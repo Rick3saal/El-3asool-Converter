@@ -958,7 +958,40 @@ Business (Z)`;
     check("UI progress explains the incompatible model fallback", notes.some((message) => /cannot return text/i.test(message)), JSON.stringify(notes));
   }
 
-  // H. 401 -> fatal, no pointless retries
+  // H. When enabled, Gemini extraction uses Google Search grounding, and falls back cleanly if grounding quota is exhausted.
+  {
+    const groundedSettings = { ...settings, model: "gemini-3.8-flash", fallbackModels: "", searchOnline: true };
+    const requests: Array<{ tools?: unknown; generationConfig?: { responseMimeType?: string }; system_instruction?: { parts?: Array<{ text?: string }> } }> = [];
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      requests.push(body);
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ flights: [] }) }] } }] }), { status: 200 });
+    }) as typeof fetch;
+    await callModelWithRetry("itinerary text", groundedSettings, { attemptsPerModel: 1 });
+    globalThis.fetch = realFetch;
+    check("enabled Gemini extraction includes Google Search grounding tool", Array.isArray(requests[0]?.tools) && (requests[0]?.tools as Array<{ google_search?: unknown }>)[0]?.google_search !== undefined, JSON.stringify(requests[0]));
+    check("grounded extraction avoids incompatible JSON mode while prompt still requests JSON", requests[0]?.generationConfig?.responseMimeType === undefined && requests[0]?.system_instruction?.parts?.[0]?.text?.includes("Output JSON only") === true);
+  }
+
+  // H2. 429 from grounded extraction retries once without the Search tool.
+  {
+    const groundedSettings = { ...settings, model: "gemini-3.8-flash", fallbackModels: "", searchOnline: true };
+    const toolsByRequest: unknown[] = [];
+    let calls = 0;
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      toolsByRequest.push(body.tools);
+      calls++;
+      if (calls === 1) return new Response("quota", { status: 429 });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ flights: [] }) }] } }] }), { status: 200 });
+    }) as typeof fetch;
+    const result = await callModelWithRetry("itinerary text", groundedSettings, { attemptsPerModel: 1 });
+    globalThis.fetch = realFetch;
+    check("Search quota fallback still returns a successful extraction", result.content.includes("flights"), result.content);
+    check("429 fallback retries without grounding exactly once", calls === 2 && Array.isArray(toolsByRequest[0]) && toolsByRequest[1] === undefined, JSON.stringify(toolsByRequest));
+  }
+
+  // I. 401 -> fatal, no pointless retries
   {
     let calls = 0;
     globalThis.fetch = (async () => {
