@@ -173,6 +173,7 @@ const NAME_TO_CODE: Record<string, string> = {
   "malaysia airlines": "MH",
   "thai airways": "TG",
   "thai airways international": "TG",
+  thai: "TG",
   "vietnam airlines": "VN",
   "vietjet air": "VJ",
   vietjet: "VJ",

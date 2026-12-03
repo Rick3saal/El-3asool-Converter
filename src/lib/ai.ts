@@ -270,7 +270,15 @@ Rules:
   is unambiguous. Do not make up a number if it cannot be identified reliably.
 - "Aircraft" describes the flight's equipment — it is NOT a separate flight.
 - Use the MARKETING carrier's IATA code (e.g. American Airlines=AA, Air Serbia=JU,
-  British Airways=BA, Egyptair=MS, Swiss=LX, Jetstar Japan=GK, JAL=JL).
+  British Airways=BA, Egyptair=MS, Swiss=LX, Jetstar Japan=GK, JAL=JL). If the
+  source uses a carrier name or unfamiliar shorthand (such as "THAI"), resolve
+  the marketing carrier's two-letter IATA code. When Google Search is available,
+  verify unfamiliar carrier names/codes against the airline's official site or
+  another reliable aviation source; never mistake the operating carrier for the
+  marketing carrier on a codeshare.
+- If only a booking-class letter is printed, preserve the letter exactly. When
+  Google Search is available, check that airline's own fare/class chart to map
+  it to FIRST, BUSINESS, PREMIUM, or ECONOMY; do not use a generic global mapping.
 - Airports are exactly 3-letter IATA codes. Keep them EXACT (JFK≠EWR, HND≠NRT).
   If a segment is labelled "Change of airport", the next segment departs from the
   NEW airport (e.g. Osaka ITM→KIX means the following flight leaves KIX).
@@ -290,9 +298,13 @@ Rules:
 - operatedBy: the operator name exactly as printed if the source says
   "Operated by X" (keep the whole name, e.g. "SKYWEST DBA UNITED EXPRESS"), else "".
 - Preserve source order; it is usually outbound flights first, then the return.
-- Do NOT guess. A well-established, unambiguous flight number or aircraft may
-  be resolved from schedule knowledge using the leg's carrier, route and local
-  departure time; do this rather than returning a misleading headline flight.
+- Do NOT guess. When Google Search is available, verify a missing aircraft
+  against a date/route-specific schedule source, and verify airline codes and
+  booking-class cabins using authoritative airline/aviation sources. If sources
+  do not support a reliable answer, leave the field blank. A well-established,
+  unambiguous flight number or aircraft may be resolved from schedule knowledge
+  using the leg's carrier, route and local departure time; do this rather than
+  returning a misleading headline flight.
   Leave truly unavailable fields blank/null. Booking class is fare-specific:
   copy it only when the source states the letter; never derive it from cabin.
 
@@ -554,17 +566,32 @@ async function callGemini(
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     useModel
   )}:generateContent?key=${encodeURIComponent(s.apiKey)}`;
+  let grounded = s.searchOnline && GROUNDING_MODELS.has(useModel);
+  const request = (withSearch: boolean) => fetchAiRequest(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts: [{ text }] }],
+      tools: withSearch ? [{ google_search: {} }] : undefined,
+      // Gemini's Search tool and JSON mode are not supported together on
+      // several model/API versions. Ask for JSON in the prompt when grounded;
+      // keep JSON mode for the deterministic no-search request.
+      generationConfig: withSearch
+        ? { temperature: 0 }
+        : { responseMimeType: "application/json", temperature: 0 },
+    }),
+  }, signal, timeoutMs);
   let res: Response;
   try {
-    res = await fetchAiRequest(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents: [{ role: "user", parts: [{ text }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 },
-      }),
-    }, signal, timeoutMs);
+    res = await request(grounded);
+    // If Search grounding is unavailable/quota-limited (or this Gemini API
+    // model rejects Search together with JSON mode), keep extraction working
+    // with a regular text/JSON request rather than failing outright.
+    if (!res.ok && grounded && (res.status === 400 || res.status === 429)) {
+      grounded = false;
+      res = await request(false);
+    }
   } catch (e) {
     if (e instanceof AiError) throw e;
     // network/DNS/CORS drop — transient, never an itinerary problem
