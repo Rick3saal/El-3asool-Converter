@@ -637,6 +637,96 @@ Business (P)`;
 }
 
 /* ================================================================== */
+/* Thai Airways (THAI) shorthand carrier alias in Google Flights       */
+/* ================================================================== */
+{
+  console.log("\n[Google Flights · THAI] PER-ATH via BKK/IST round trip");
+  const input = `Perth (PER)
+→
+Athens (ATH)
+Perth (PER) to Athens (ATH) on Mon, May 17
+Perth (PER)
+→
+Bangkok (BKK)
+Perth (PER) to Bangkok (BKK)
+4:20 PM
+→
+10:20 PM
+4:20 PM to 10:20 PM (7h 0m)
+THAI 482
+Boeing 787
+Business (Z)
+Layover in BKK (1h 15m)
+Bangkok (BKK)
+→
+Istanbul (IST)
+Bangkok (BKK) to Istanbul (IST)
+11:35 PM
+→
+5:35 AM
+11:35 PM to 5:35 AM on Tue, May 18 (10h 0m)
+THAI 900
+Airbus A350
+Business (Z)
+Layover in IST (1h 50m)
+Istanbul (IST)
+→
+Athens (ATH)
+Istanbul (IST) to Athens (ATH) on Tue, May 18
+7:25 AM
+→
+8:55 AM
+7:25 AM to 8:55 AM (1h 30m)
+THAI 9136 (operated by Turkish Airlines)
+Boeing 777
+Business (Z)
+Athens (ATH)
+→
+Perth (PER)
+Athens (ATH) to Perth (PER) on Tue, Aug 3
+Athens (ATH)
+→
+Istanbul (IST)
+Athens (ATH) to Istanbul (IST)
+10:25 AM
+→
+12:05 PM
+10:25 AM to 12:05 PM (1h 40m)
+THAI 9167 (operated by Turkish Airlines)
+Boeing 777
+Business (Z)
+Layover in IST (4h 25m)
+Istanbul (IST)
+→
+Bangkok (BKK)
+Istanbul (IST) to Bangkok (BKK)
+4:30 PM
+→
+5:30 AM
+4:30 PM to 5:30 AM on Wed, Aug 4 (9h 0m)
+THAI 901
+Airbus A350
+Business (Z)
+Layover in BKK (2h 0m)
+Bangkok (BKK)
+→
+Perth (PER)
+Bangkok (BKK) to Perth (PER) on Wed, Aug 4
+7:30 AM
+→
+3:05 PM
+7:30 AM to 3:05 PM (6h 35m)
+THAI 481
+Boeing 787
+Business (Z)`;
+  const parsed = parseItineraryText(input);
+  check("all six THAI flights are recognized as Thai Airways TG", parsed.flights.map((f) => `${f.airline}${f.number}`).join(",") === "TG482,TG900,TG9136,TG9167,TG901,TG481", JSON.stringify(parsed.flights.map((f) => `${f.airline}${f.number}`)));
+  check("routes, travel dates and cabin/equipment are retained", parsed.flights.map((f) => `${f.origin}-${f.dest}`).join(",") === "PER-BKK,BKK-IST,IST-ATH,ATH-IST,IST-BKK,BKK-PER" && parsed.flights.map((f) => `${f.bookingClass}/${f.equip}`).join(",") === "Z/787,Z/350,Z/777,Z/777,Z/350,Z/787", JSON.stringify(parsed.flights));
+  check("Turkish-operated codeshares are recorded for the two connecting legs", parsed.flights.filter((f) => f.operatedBy).map((f) => f.operatedBy).join(",") === "TURKISH AIRLINES,TURKISH AIRLINES", JSON.stringify(parsed.flights.map((f) => f.operatedBy)));
+  check("three outbound and three inbound legs are grouped locally", parsed.flights.filter((f) => f.direction === "OUT").length === 3 && parsed.flights.filter((f) => f.direction === "IN").length === 3, JSON.stringify(parsed.flights.map((f) => f.direction)));
+}
+
+/* ================================================================== */
 /* 10. Gemini 503 -> retry, fallback model, clear message              */
 /* ================================================================== */
 {

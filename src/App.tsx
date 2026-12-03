@@ -1057,7 +1057,11 @@ export default function App() {
         /* ignore clipboard read errors */
       }
       const target = e.target as HTMLElement | null;
-      const inTextarea = !!target && (target.tagName === "TEXTAREA" || !!target.closest("textarea"));
+      // Preserve native paste into every editable control, especially the
+      // password input: API keys must never be redirected into the itinerary.
+      const inEditableField = !!target && !!target.closest(
+        'textarea, input, select, [contenteditable="true"], [role="textbox"]'
+      );
       const meaningfulText = textData.trim().length >= 40 && !looksLikeUrlOnly(textData);
 
       if (imageFile && !meaningfulText) {
@@ -1066,7 +1070,7 @@ export default function App() {
         void handleImageFile(imageFile);
         return;
       }
-      if (meaningfulText && !inTextarea) {
+      if (meaningfulText && !inEditableField) {
         // text pasted anywhere in the app → straight into the local parser
         e.preventDefault();
         setText(textData);
@@ -1593,6 +1597,17 @@ export default function App() {
                     autoComplete="off"
                     onChange={(e) => updateAi({ apiKey: e.target.value })}
                   />
+                  {ai.provider === "gemini" && (
+                    <div className="mt-1.5 text-[10.5px] leading-relaxed text-amber-200/55">
+                      New to Gemini? 1. Go to{" "}
+                      <a
+                        href="https://aistudio.google.com/api-keys"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-amber-200 underline underline-offset-2 hover:text-amber-100"
+                      >Google AI Studio API keys</a>. 2. Click the copy icon next to your key. 3. Click this API key box and paste. Your key stays in this browser.
+                    </div>
+                  )}
                 </div>
                 <div className="sm:col-span-2">
                   <label className={labelCls}>Fallback models (optional)</label>
@@ -1650,7 +1665,7 @@ export default function App() {
                     🌐 Look up missing aircraft &amp; cabins online
                     <span className="ml-1.5 text-[10.5px] text-amber-200/50">
                       (Gemini + Google Search — fills the “---” equipment and resolves unknown
-                      booking-class letters, small per-search cost on your key)
+                      booking-class letters; it does not search airline codes)
                     </span>
                   </span>
                   <button
