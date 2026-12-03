@@ -161,7 +161,16 @@ export const KNOWN_FLIGHTS: KnownFlight[] = [
   { airline: "BA", flightNumber: "611", origin: "VCE", dest: "LHR", operator: "BRITISH AIRWAYS", equip: "32N", elapsed: 145 },
   { airline: "BA", flightNumber: "8995", origin: "LHR", dest: "ORD", equip: "772", elapsed: 520 },
   { airline: "UA", flightNumber: "768", origin: "ORD", dest: "TUS", operator: "UNITED AIRLINES", equip: "738", elapsed: 261 },
-  // User-supplied schedule values from the SFO–DOH–ZNZ–ARK screenshot.
+  // User-supplied schedule details for the SFO-DXB-ZNZ itinerary. Compact
+  // Sabre rows omit the aircraft and elapsed time, so use these exact flight
+  // references instead of broad route guesses. Do not infer operators here;
+  // continuation lines in the pasted source are authoritative.
+  { airline: "EK", flightNumber: "226", origin: "SFO", dest: "DXB", equip: "388", elapsed: 965 },
+  { airline: "EK", flightNumber: "2052", origin: "DXB", dest: "ZNZ", equip: "7M9", elapsed: 330 },
+  { airline: "EK", flightNumber: "2191", origin: "ZNZ", dest: "DXB", equip: "7M8", elapsed: 330 },
+  { airline: "EK", flightNumber: "225", origin: "DXB", dest: "SFO", equip: "388", elapsed: 1005 },
+  { airline: "TC", flightNumber: "137", origin: "ARK", dest: "ZNZ", equip: "DH8", elapsed: 70 },
+  // User-supplied schedule values from the SFO-DOH-ZNZ-ARK screenshot.
   // These exact flight/date examples provide local aircraft/duration data when
   // a compact Sabre row omits them; equipment can still vary on other dates.
   { airline: "QR", flightNumber: "738", origin: "SFO", dest: "DOH", operator: "QATAR AIRWAYS", equip: "350", elapsed: 925 },

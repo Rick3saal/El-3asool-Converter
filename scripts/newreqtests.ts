@@ -533,6 +533,35 @@ assert(partnerResult.itinerary === `1 DL 8739 07JAN JFK CDG 930P 1050A¥1 77W 7.
 assert(partnerResult.outbound === "0DL8739Z07JANJFKCDGNN1§0DL8421Z08JANCDGBLQNN1" && partnerResult.inbound === "0AF6470B02FEBAMDBOMNN1§0AF217Z03FEBBOMCDGNN1§0AF4Z03FEBCDGJFKNN1", "Expected outbound and three-leg inbound chains are generated");
 assert(shouldAutoRunAi(partnerResult), "Unconfirmed DL/AF Z-class cabins request the enabled airline-specific online lookup");
 
+console.log("=== Testing Emirates/Flydubai compact GDS rows with route-specific equipment references ===");
+const emiratesCompactGds = `1 EK 226O 04MAR Q SFODXB*SS1   340P  745P  05MAR F /DCEK /E
+2 EK2052O 06MAR J DXBZNZ*SS1   230A  700A /DCEK /E
+OPERATED BY FLYDUBAI
+3 EK2191O 19MAR F ZNZDXB*SS1   935P  405A  20MAR J /DCEK /E
+OPERATED BY FLYDUBAI
+4 EK 225O 20MAR J DXBSFO*SS1   850A  235P /DCEK /E
+5 TC 137Y 19MAR F ARKZNZ SS1   340P  450P /DCTC /E`;
+const emiratesParsed = parseItineraryText(emiratesCompactGds);
+assert(emiratesParsed.fastPath && emiratesParsed.flights.length === 5, "All five compact Emirates/Tanzania rows parse locally");
+assert(emiratesParsed.flights.map((flight) => `${flight.airline}${flight.number}`).join(",") === "EK226,EK2052,EK2191,EK225,TC137", "Compressed flight numbers and attached classes are parsed intact");
+assert(emiratesParsed.flights[1]?.operatedBy === "FLYDUBAI" && emiratesParsed.flights[2]?.operatedBy === "FLYDUBAI", "Flydubai continuation lines attach only to their two Emirates flights");
+const emiratesResult = convert(emiratesCompactGds, null);
+assert(emiratesResult.itinerary === `1 EK 226 04MAR SFO DXB 340P 745P¥1 388 16.05 0 N  CABIN-BUSINESS
+2 EK 2052 06MAR DXB ZNZ 230A 700A 7M9 5.30 0 N  CABIN-BUSINESS
+*DXB-ZNZ OPERATED BY FLYDUBAI
+3 EK 2191 19MAR ZNZ DXB 935P 405A¥1 7M8 5.30 0 N  CABIN-BUSINESS
+*ZNZ-DXB OPERATED BY FLYDUBAI
+4 EK 225 20MAR DXB SFO 850A 235P 388 16.45 0 N  CABIN-BUSINESS
+5 TC 137 19MAR ARK ZNZ 340P 450P DH8 1.10 0 N  CABIN-ECONOMY
+
+<--additional-->
+1 EK 226O 04MAR
+2 EK 2052O 06MAR
+3 EK 2191O 19MAR
+4 EK 225O 20MAR
+5 TC 137Y 19MAR`, "SFO-DXB-ZNZ and ARK-ZNZ rows match the expected aircraft, durations, cabins and operator lines");
+assert(emiratesResult.failedEquipmentFlights.length === 0 && !shouldAutoRunAi(emiratesResult), "Known schedule equipment resolves without warnings or requiring AI");
+
 const elpSgnSearchCard = `El Paso (ELP)→Ho Chi Minh City (SGN) El Paso (ELP) to Ho Chi Minh City (SGN) on Mon, Apr 12
 
 El Paso (ELP)→Dallas/Fort Worth (DFW) El Paso (ELP) to Dallas/Fort Worth (DFW)
