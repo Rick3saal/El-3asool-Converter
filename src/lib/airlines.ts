@@ -92,6 +92,7 @@ const NAME_TO_CODE: Record<string, string> = {
   "icelandair": "FI",
   "iceland air": "FI",
   "ita airways": "AZ",
+  ita: "AZ",
   "lot polish airlines": "LO",
   lot: "LO",
   "luxair": "LG",
