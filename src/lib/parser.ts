@@ -1710,16 +1710,22 @@ function parseCompactGdsTime(raw: string): number | undefined {
  */
 function parseCompactGdsRows(text: string): RawFlight[] | null {
   const sourceLines = text.split("\n");
-  const candidateLines = sourceLines.filter((line) =>
-    /^\s*\d+\s+[A-Z0-9]{2}\s*\*?\s*\d{1,4}/i.test(line)
-  );
+  // Some GDS exports print a partner/carrier qualifier between the marketing
+  // carrier and its number: "DL /AF 8739" / "AF /6E 6470". The first code is
+  // still the marketing carrier used for the sell entry.
+  const isCompactRowStart = (line: string) =>
+    /^\s*\d+\s+[A-Z0-9]{2}\s*(?:\/\s*[A-Z0-9]{2})?\s*\*?\s*\d{1,4}/i.test(line);
+  const candidateLines = sourceLines.filter(isCompactRowStart);
   if (candidateLines.length === 0) return null;
   // A single row is still authoritative when it has an explicit GDS sell
   // status. Require the row parser to validate the complete route/date/times
   // before accepting it, so ordinary text cannot be mistaken for a sell.
-  if (candidateLines.length === 1 && !/\b(?:SS|HK|NN|UC)\d+\b/i.test(candidateLines[0])) return null;
+  if (
+    candidateLines.length === 1 &&
+    !(/\b(?:SS|HK|NN|UC)\d+\b/i.test(candidateLines[0]) || /\b\d+\s*\/E\b/i.test(candidateLines[0]))
+  ) return null;
 
-  const rowRe = /^\s*\d+\s+([A-Z0-9]{2})\s*\*?\s*(\d{1,4})\s*([A-Z])?\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC))\s+(?:[A-Z]\s+)?([A-Z]{3})\s*([A-Z]{3})\*?\s*(?:(?:SS|HK|NN|UC)\d+\s*)?(\d{3,4}[AP])\s+(\d{3,4}[APN])(?:¥([12]))?(?:\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)))?/i;
+  const rowRe = /^\s*\d+\s+([A-Z0-9]{2})\s*(?:\/\s*[A-Z0-9]{2})?\s*\*?\s*(\d{1,4})\s*([A-Z])?\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC))\s+(?:[A-Z]\s+)?([A-Z]{3})\s*([A-Z]{3})\*?\s*(?:(?:SS|HK|NN|UC)\d+\s*)?(\d{3,4}[AP])\s+(\d{3,4}[APN])(?:¥([12]))?(?:\s+(\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)))?(?:\s+([A-Z0-9]{2,3})\s+\d+\s*\/E\b)?/i;
   const raw: RawFlight[] = [];
   for (const line of candidateLines) {
     const m = rowRe.exec(line);
@@ -1751,6 +1757,7 @@ function parseCompactGdsRows(text: string): RawFlight[] | null {
       arrDay,
       arrDayExplicit: arrDayMarker === 1 || arrDayMarker === 2 || explicitGap !== null,
       bookingClass: m[3]?.toUpperCase(),
+      equip: m[11]?.toUpperCase(),
       elapsedExplicit: false,
       order: raw.length,
     });
@@ -1762,14 +1769,18 @@ function parseCompactGdsRows(text: string): RawFlight[] | null {
   // never inherit it across another flight.
   let rowIndex = -1;
   for (const line of sourceLines) {
-    if (/^\s*\d+\s+[A-Z0-9]{2}\s*\*?\s*\d{1,4}/i.test(line)) {
+    if (isCompactRowStart(line)) {
       rowIndex++;
       continue;
     }
     const opby = /^\s*OPERATED\s+BY\s+(.+?)\s*$/i.exec(line);
     if (rowIndex >= 0 && opby) {
       const operator = cleanOperator(opby[1]);
-      if (operator) raw[rowIndex].operatedBy = operator;
+      if (operator) {
+        raw[rowIndex].operatedBy = /^INDIGO\/INTERGLOBE AVIATION LTD DBA$/i.test(operator)
+          ? "INDIGO"
+          : operator;
+      }
     }
   }
 

@@ -513,6 +513,26 @@ assert(vegasHongKongWithMisplacedHint.segments.map((s) => s.direction).join(",")
 assert(vegasHongKongWithMisplacedHint.outbound.includes("UA2356") && vegasHongKongWithMisplacedHint.outbound.includes("UA869") && !vegasHongKongWithMisplacedHint.outbound.includes("UA862"), "LAS-SFO-HKG overnight connection remains together in outbound sell");
 assert(vegasHongKongWithMisplacedHint.inbound.includes("UA862") && vegasHongKongWithMisplacedHint.inbound.includes("UA595") && !vegasHongKongWithMisplacedHint.inbound.includes("UA869"), "HKG-SFO-LAS legs are the two inbound sells");
 
+console.log("=== Testing partner-qualified compact GDS rows with operated-by continuation lines ===");
+const partnerQualifiedGds = `1  DL  /AF    8739  Z 07JAN Q  JFK  CDG 0930P 1050A 77W 0 /E
+OPERATED BY AIR FRANCE
+1  DL  /AF    8421  Z 08JAN F  CDG  BLQ 1210P 0155P 223 0 /E
+OPERATED BY AIR FRANCE
+2  AF  /6E    6470  B 02FEB T  AMD  BOM 0735P 0905P 32N 0 /E
+OPERATED BY INDIGO/INTERGLOBE AVIATION LTD DBA
+2  AF          217  Z 03FEB W  BOM  CDG 0200A 0740A 359 0 /E
+2  AF            4  Z 03FEB W  CDG  JFK 1030A 1255P 77W 0 /E`;
+const partnerParsed = parseItineraryText(partnerQualifiedGds);
+assert(partnerParsed.fastPath && partnerParsed.flights.length === 5, `All partner-qualified rows are parsed locally, got ${partnerParsed.flights.length}`);
+assert(partnerParsed.flights.map((f) => `${f.airline}${f.number}`).join(",") === "DL8739,DL8421,AF6470,AF217,AF4", "Marketing airline and flight numbers remain first on slash-qualified rows");
+assert(partnerParsed.flights.map((f) => f.equip).join(",") === "77W,223,32N,359,77W", "Aircraft equipment codes are preserved from the compact source rows");
+assert(partnerParsed.flights.map((f) => f.direction).join(",") === "OUT,OUT,IN,IN,IN", "Compact GDS rows split at the January-to-February return boundary");
+assert(partnerParsed.flights[0]?.arrDay === 1 && partnerParsed.flights[0]?.operatedBy === "AIR FRANCE" && partnerParsed.flights[2]?.operatedBy === "INDIGO", "Arrival-day marker is inferred and operator continuation lines are normalized");
+const partnerResult = convert(partnerQualifiedGds, null);
+assert(partnerResult.itinerary === `1 DL 8739 07JAN JFK CDG 930P 1050A¥1 77W 7.20 0 N  CABIN-BUSINESS\n*JFK-CDG OPERATED BY AIR FRANCE\n2 DL 8421 08JAN CDG BLQ 1210P 155P 223 1.45 0 N  CABIN-BUSINESS\n*CDG-BLQ OPERATED BY AIR FRANCE\n3 AF 6470 02FEB AMD BOM 735P 905P 32N 1.30 0 N  CABIN-ECONOMY\n*AMD-BOM OPERATED BY INDIGO\n4 AF 217 03FEB BOM CDG 200A 740A 359 10.10 0 N  CABIN-BUSINESS\n5 AF 4 03FEB CDG JFK 1030A 1255P 77W 8.25 0 N  CABIN-BUSINESS\n\n<--additional-->\n1 DL 8739Z 07JAN\n2 DL 8421Z 08JAN\n3 AF 6470B 02FEB\n4 AF 217Z 03FEB\n5 AF 4Z 03FEB`, "Partner-qualified GDS paste matches the five-segment expected itinerary exactly");
+assert(partnerResult.outbound === "0DL8739Z07JANJFKCDGNN1§0DL8421Z08JANCDGBLQNN1" && partnerResult.inbound === "0AF6470B02FEBAMDBOMNN1§0AF217Z03FEBBOMCDGNN1§0AF4Z03FEBCDGJFKNN1", "Expected outbound and three-leg inbound chains are generated");
+assert(shouldAutoRunAi(partnerResult), "Unconfirmed DL/AF Z-class cabins request the enabled airline-specific online lookup");
+
 const elpSgnSearchCard = `El Paso (ELP)→Ho Chi Minh City (SGN) El Paso (ELP) to Ho Chi Minh City (SGN) on Mon, Apr 12
 
 El Paso (ELP)→Dallas/Fort Worth (DFW) El Paso (ELP) to Dallas/Fort Worth (DFW)
