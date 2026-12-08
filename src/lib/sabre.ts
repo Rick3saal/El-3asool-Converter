@@ -170,7 +170,7 @@ export function validateOutput(
     if (m && /[A-Z]/.test(l.slice(l.indexOf(m[2]) + m[2].length + 1, l.indexOf(m[2]) + m[2].length + 2))) {
       issues.push({ level: "error", text: "Internal: booking class in main itinerary." });
     }
-    if (!/ {2}CABIN-(FIRST|BUSINESS|PREMIUM|ECONOMY)$/.test(l)) {
+    if (!/ {2}CABIN-(FIRST|BUSINESS|PREMIUM(?: ECONOMY)?|ECONOMY)$/.test(l)) {
       issues.push({ level: "error", text: "Internal: malformed cabin field." });
     }
   }

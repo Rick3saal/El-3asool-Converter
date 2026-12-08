@@ -1,6 +1,6 @@
 /* Shared types for the El 3asool Sabre converter */
 
-export type Cabin = "FIRST" | "BUSINESS" | "PREMIUM" | "ECONOMY";
+export type Cabin = "FIRST" | "BUSINESS" | "PREMIUM" | "PREMIUM ECONOMY" | "ECONOMY";
 
 export interface ParsedDate {
   day: number; // 1-31
