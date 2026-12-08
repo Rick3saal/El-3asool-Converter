@@ -225,8 +225,8 @@ Economy (B) `;
     r.itinerary ===
       `1 UA 5810 22SEP ICT ORD 1055A 102P 550 2.07 0 N  CABIN-ECONOMY
 *ICT-ORD OPERATED BY SKYWEST DBA UNITED EXPRESS
-2 UA 929 22SEP ORD LHR 425P 645A¥1 767 8.20 0 N  CABIN-PREMIUM
-3 UA 958 06OCT LHR ORD 800A 1110A 767 9.10 0 N  CABIN-PREMIUM
+2 UA 929 22SEP ORD LHR 425P 645A¥1 767 8.20 0 N  CABIN-PREMIUM ECONOMY
+3 UA 958 06OCT LHR ORD 800A 1110A 767 9.10 0 N  CABIN-PREMIUM ECONOMY
 4 UA 4577 06OCT ORD ICT 1245P 252P 550 2.07 0 N  CABIN-ECONOMY
 *ORD-ICT OPERATED BY GOJET AIRLINES DBA UNITED EXPRESS
 
@@ -992,14 +992,14 @@ Air France 32
 Boeing 777
 Premium Economy (S)`;
 
-  const expectedItin = `1 AF 33 21DEC ATL CDG 815P 1035A\u00a51 777 8.20 0 N  CABIN-PREMIUM
-2 AF 194 22DEC CDG BLR 1235P 250A\u00a51 787 9.45 0 N  CABIN-PREMIUM
+  const expectedItin = `1 AF 33 21DEC ATL CDG 815P 1035A\u00a51 777 8.20 0 N  CABIN-PREMIUM ECONOMY
+2 AF 194 22DEC CDG BLR 1235P 250A\u00a51 787 9.45 0 N  CABIN-PREMIUM ECONOMY
 3 AF 3780 23DEC BLR MAA 710A 815A 32N 1.05 0 N  CABIN-ECONOMY
 *BLR-MAA OPERATED BY INDIGO
 4 AF 3791 12JAN MAA BOM 1115P 120A\u00a51 32N 2.05 0 N  CABIN-ECONOMY
 *MAA-BOM OPERATED BY INDIGO
-5 AF 207 13JAN BOM CDG 510A 1050A 777 10.10 0 N  CABIN-PREMIUM
-6 AF 32 13JAN CDG ATL 150P 540P 777 9.50 0 N  CABIN-PREMIUM
+5 AF 207 13JAN BOM CDG 510A 1050A 777 10.10 0 N  CABIN-PREMIUM ECONOMY
+6 AF 32 13JAN CDG ATL 150P 540P 777 9.50 0 N  CABIN-PREMIUM ECONOMY
 
 <--additional-->
 1 AF 33S 21DEC
@@ -1020,9 +1020,9 @@ Premium Economy (S)`;
   } as never, { source: "ai" });
 
   const r = convert(input);
-  check("source S/PREMIUM survives stale AI memory", r.itinerary === expectedItin, r.itinerary);
+  check("source S/Premium Economy survives stale AI memory", r.itinerary === expectedItin, r.itinerary);
   check("AF 194 class stays S", r.segments[1].bookingClass === "S", r.segments[1].bookingClass);
-  check("AF 194 cabin stays PREMIUM", r.segments[1].cabin === "PREMIUM", r.segments[1].cabin);
+  check("AF 194 cabin stays PREMIUM ECONOMY", r.segments[1].cabin === "PREMIUM ECONOMY", r.segments[1].cabin);
   check("AF 194 equipment stays 787 (source)", r.segments[1].equip === "787", r.segments[1].equip);
   check(
     "outbound chain uses 194S",

@@ -253,11 +253,19 @@ Read the ENTIRE text and return ONLY the real flights as JSON.
 Rules:
 - ONE real flight = one object. NEVER create an object for an aircraft type,
   airline logo, price, duration, layover text, or generic website UI.
-- First identify the actual leg-by-leg routes, then create one object per leg.
-  A search-result headline such as "Bangalore (BLR) to Miami (MIA)" is only the
+- First identify every trip-summary heading and every flight's own leg row.
+  A summary such as "Myrtle Beach (MYR) to Delhi (DEL)" is a hard start/end
+  constraint for that journey: the first leg must start at MYR and the last
+  leg must end at DEL. A heading such as "Colombo (CMB) to Myrtle Beach (MYR)"
+  defines the return journey. Do not substitute a nearby intermediate airport
+  for a heading endpoint.
+- A search-result headline such as "Bangalore (BLR) to Miami (MIA)" is only the
   overall journey, NOT a direct flight, when the details list BLR→ZRH and
-  ZRH→MIA. Preserve those two legs in that order; do not collapse them into one
-  end-to-end segment or treat the connecting airport as a destination summary.
+  ZRH→MIA. Preserve each physical leg separately. Within each headed journey,
+  order legs by their connecting airports (the next leg departs where the prior
+  leg arrives), even if OCR/layout reading order placed a row elsewhere. For
+  example, CMB→BLR must precede BLR→FRA, then FRA→EWR, then EWR→MYR. Keep the
+  outbound and return journeys separate and preserve each leg's printed route.
 - Airline labels and times are separate fields: text like "Swiss 4:50 AM" or
   OCR-compact "Swiss 450AM" means carrier Swiss followed by a clock, NOT flight
   LX 4 or LX 450. A number is a flight number only when printed as a flight
@@ -293,7 +301,9 @@ Rules:
   (Mar 18), not on the heading date. A connection can never depart before the
   flight it connects from has landed. If the source prints an "Arrives <date>"
   for a leg, date + arrivalDayOffset must equal that printed arrival date.
-- cabin is one of FIRST, BUSINESS, PREMIUM, ECONOMY. bookingClass is the single
+- cabin is one of FIRST, BUSINESS, PREMIUM ECONOMY, PREMIUM, ECONOMY. Preserve
+  the distinct PREMIUM ECONOMY label when printed; do not shorten it to PREMIUM.
+  bookingClass is the single
   letter if the source states one (e.g. "Business (P)" -> "P"), else "".
 - operatedBy: the operator name exactly as printed if the source says
   "Operated by X" (keep the whole name, e.g. "SKYWEST DBA UNITED EXPRESS"), else "".
@@ -410,12 +420,13 @@ function parseDateField(d: AiFlightJson["date"]): { day: number; month: number }
   return null;
 }
 
-const CABIN_SET = new Set<Cabin>(["FIRST", "BUSINESS", "PREMIUM", "ECONOMY"]);
+const CABIN_SET = new Set<Cabin>(["FIRST", "BUSINESS", "PREMIUM", "PREMIUM ECONOMY", "ECONOMY"]);
 
 function normCabin(c: string | undefined): Cabin | undefined {
   if (!c) return undefined;
   const v = c.toUpperCase().trim();
   if (CABIN_SET.has(v as Cabin)) return v as Cabin;
+  if (v.startsWith("PREMIUM ECONOMY") || v.startsWith("PREMIUM ECO")) return "PREMIUM ECONOMY";
   if (v.startsWith("PREMIUM")) return "PREMIUM";
   if (v.startsWith("BUS")) return "BUSINESS";
   if (v.startsWith("FIRST")) return "FIRST";

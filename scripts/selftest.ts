@@ -206,8 +206,8 @@ Operated by Air Canada Express - Jazz`;
     r.itinerary,
     `1 AC 8746 18FEB CLT YYZ 855A 1057A E75 2.02 0 N  CABIN-ECONOMY
 *CLT-YYZ OPERATED BY AIR CANADA EXPRESS - JAZZ
-2 AC 9 18FEB YYZ NRT 1235P 430P¥1 777 13.55 0 N  CABIN-PREMIUM
-3 AC 2 27FEB HND YYZ 650P 455P 777 12.05 0 N  CABIN-PREMIUM
+2 AC 9 18FEB YYZ NRT 1235P 430P¥1 777 13.55 0 N  CABIN-PREMIUM ECONOMY
+3 AC 2 27FEB HND YYZ 650P 455P 777 12.05 0 N  CABIN-PREMIUM ECONOMY
 4 AC 8749 27FEB YYZ CLT 655P 906P E75 2.11 0 N  CABIN-ECONOMY
 *YYZ-CLT OPERATED BY AIR CANADA EXPRESS - JAZZ
 
@@ -381,13 +381,15 @@ Duration: 2 hr 0 min`;
   checkTrue("explicit D preserved", d.segments[0]?.bookingClass === "D", d.itinerary + "\n" + d.individual);
   const e = convert(mk("Egyptair", "985", "Economy", "Nov 4", "8:00 AM", "10:00 AM"));
   checkTrue("economy default Y", e.segments[0]?.bookingClass === "Y");
-  const f = convert(mk("Egyptair", "984", "Premium Economy", "Nov 4", "8:00 AM", "10:00 AM"));
+  const f = convert(mk("Egyptair", "984", "Premium", "Nov 4", "8:00 AM", "10:00 AM"));
   checkTrue("premium default R + CABIN-PREMIUM", f.segments[0]?.bookingClass === "R" && f.itinerary.includes("CABIN-PREMIUM"));
+  const premiumEconomy = convert(mk("Lufthansa", "981", "Premium Economy (N)", "Nov 4", "8:00 AM", "10:00 AM"));
+  checkTrue("Premium Economy remains a distinct cabin in Sabre output", premiumEconomy.segments[0]?.cabin === "PREMIUM ECONOMY" && premiumEconomy.itinerary.includes("CABIN-PREMIUM ECONOMY"));
   const g = convert(mk("Egyptair", "983", "First", "Nov 4", "8:00 AM", "10:00 AM"));
   checkTrue("first default I", g.segments[0]?.bookingClass === "I");
   const h = convert(mk("Egyptair", "982", "Business", "Nov 4", "8:00 AM", "10:00 AM"));
   checkTrue("business default J", h.segments[0]?.bookingClass === "J");
-  checkTrue("no CABIN-PREMIUM ECONOMY", !f.itinerary.includes("CABIN-PREMIUM ECONOMY"));
+  checkTrue("generic Premium stays distinct from Premium Economy", !f.itinerary.includes("CABIN-PREMIUM ECONOMY"));
 }
 
 /* ============ SPEC 35/47 — chains of 4 ============ */

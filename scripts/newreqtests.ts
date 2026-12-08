@@ -1,11 +1,12 @@
 import { convertFlights, convertToSabre as convert, mergeAiFallback, mergeSourceFlights } from "../src/lib/converter";
-import { shouldAutoRunAi } from "../src/lib/ai";
+import { shouldAutoRunAi, toRawFlights } from "../src/lib/ai";
 import { saveLearnedClass, clearLearnedClasses } from "../src/lib/cabinClasses";
 import { canSaveItinerary, learnItinerary, learnFlight, findLearnedItinerary, forgetItineraryForText, clearLearned } from "../src/lib/learning";
 import { shouldPrintOperatedBy } from "../src/lib/sabre";
 import { inferFleetRouteEquipment, inferRouteEquipment, lookupKnownFlight } from "../src/lib/knownFlights";
 import { ocrCleanText, parseItineraryText } from "../src/lib/parser";
 import { needsFinePrintPass } from "../src/lib/ocr";
+import { reconcileFlightsWithJourneyHeadings } from "../src/lib/itineraryConsistency";
 
 function assert(condition: boolean, msg: string) {
   if (!condition) {
@@ -21,6 +22,50 @@ assert(!shouldPrintOperatedBy("AS", "ALASKA"), "AS and ALASKA are same carrier")
 assert(!shouldPrintOperatedBy("AF", "Air France"), "AF and Air France are same carrier");
 assert(!shouldPrintOperatedBy("LX", "Swiss"), "LX and Swiss are same carrier");
 assert(!shouldPrintOperatedBy("LX", "SWISS INTERNATIONAL AIR LINES"), "LX and Swiss International Air Lines are same carrier");
+
+console.log("=== SriLankan UL offline alias and supplied flight lookup ===");
+const ulOfflineResult = convert("1 UL 173 L 11FEB CMB BLR SS1 105A 230A", null);
+assert(ulOfflineResult.segments.length === 1 && ulOfflineResult.segments[0]?.airline === "UL", "UL 173 compact Sabre row is parsed locally without AI");
+assert(ulOfflineResult.segments[0]?.equip === "320" && ulOfflineResult.segments[0]?.elapsed === 85, "Supplied UL 173 aircraft and duration are filled from the offline flight table");
+assert(!shouldAutoRunAi(ulOfflineResult) && ulOfflineResult.issues.length === 0, "Known UL 173 schedule needs no online lookup");
+assert(lookupKnownFlight("UL", "173", "CMB", "BLR")?.equip === "320", "UL 173 is in the offline exact-flight reference list");
+
+console.log("=== Screenshot itinerary headings repair wrong AI endpoint and connection order ===");
+const myrDelhiCmbMyrText = `Myrtle Beach (MYR) → Delhi (DEL) on Wed, Jan 13
+Myrtle Beach (MYR) → Newark (EWR) on Wed, Jan 13
+United 3420 operated by Republic Airways Dba United Express; 11:27 AM to 1:26 PM; Embraer 175; Economy (Q)
+Newark (EWR) → Frankfurt (FRA); 6:00 PM to 7:20 AM; Lufthansa 403; Boeing 747; Premium Economy (N)
+Frankfurt (FRA) → Delhi (DEL) on Thu, Jan 14; 1:20 PM to 1:35 AM; Lufthansa 760; Boeing 787; Premium Economy (N)
+Colombo (CMB) → Myrtle Beach (MYR) on Thu, Feb 11
+Colombo (CMB) → Bengaluru (BLR); 1:05 AM to 2:30 AM; SriLankan 173; Airbus A320; Economy (L)
+Bengaluru (BLR) → Frankfurt (FRA); 3:30 AM to 9:10 AM; Lufthansa 755; Boeing 747; Premium Economy (E)
+Frankfurt (FRA) → Newark (EWR); 11:05 AM to 1:55 PM; Lufthansa 7603; Boeing 777; Premium Economy (E); Operated by United
+Newark (EWR) → Myrtle Beach (MYR); 3:20 PM to 5:29 PM; United 3557; Embraer 175; Economy (M)`;
+const misreadScreenshotFlights = [
+  { airline: "UA", number: "3420", origin: "MYR", dest: "EWR", date: { day: 13, month: 1 }, dep: 687, arr: 806, arrDay: 0 as const, bookingClass: "Q", cabin: "ECONOMY" as const, equip: "175", operatedBy: "REPUBLIC AIRWAYS DBA UNITED EXPRESS", order: 0 },
+  { airline: "LH", number: "403", origin: "EWR", dest: "FRA", date: { day: 13, month: 1 }, dep: 1080, arr: 440, arrDay: 1 as const, bookingClass: "N", cabin: "PREMIUM ECONOMY" as const, equip: "744", order: 1 },
+  { airline: "LH", number: "760", origin: "FRA", dest: "BLR", date: { day: 14, month: 1 }, dep: 800, arr: 95, arrDay: 1 as const, bookingClass: "N", cabin: "PREMIUM ECONOMY" as const, equip: "787", order: 2 },
+  { airline: "LH", number: "755", origin: "BLR", dest: "FRA", date: { day: 11, month: 2 }, dep: 210, arr: 550, arrDay: 0 as const, bookingClass: "E", cabin: "PREMIUM ECONOMY" as const, equip: "744", order: 3 },
+  { airline: "LH", number: "7603", origin: "FRA", dest: "EWR", date: { day: 11, month: 2 }, dep: 665, arr: 835, arrDay: 0 as const, bookingClass: "E", cabin: "PREMIUM ECONOMY" as const, equip: "777", operatedBy: "UNITED", order: 4 },
+  { airline: "UA", number: "3557", origin: "EWR", dest: "MYR", date: { day: 11, month: 2 }, dep: 920, arr: 1029, arrDay: 0 as const, bookingClass: "M", cabin: "ECONOMY" as const, equip: "175", operatedBy: "REPUBLIC AIRWAYS DBA UNITED EXPRESS", order: 5 },
+  { airline: "UL", number: "173", origin: "CMB", dest: "BLR", date: { day: 11, month: 2 }, dep: 65, arr: 150, arrDay: 0 as const, bookingClass: "L", cabin: "ECONOMY" as const, equip: "320", order: 6 },
+];
+const repairedScreenshot = reconcileFlightsWithJourneyHeadings(myrDelhiCmbMyrText, misreadScreenshotFlights);
+assert(!repairedScreenshot.issues.some((issue) => issue.level === "error"), "Explicit trip headings validate and safely repair the AI result");
+assert(repairedScreenshot.flights.map((flight) => `${flight.airline}${flight.number}:${flight.origin}-${flight.dest}`).join(",") === "UA3420:MYR-EWR,LH403:EWR-FRA,LH760:FRA-DEL,UL173:CMB-BLR,LH755:BLR-FRA,LH7603:FRA-EWR,UA3557:EWR-MYR", "Heading endpoints and unique airport connections restore all seven legs in correct journey order");
+assert(repairedScreenshot.flights.map((flight) => flight.direction).join(",") === "OUT,OUT,OUT,IN,IN,IN,IN", "Repaired route order yields three outbound and four inbound flights");
+const repairedScreenshotResult = convertFlights(repairedScreenshot.flights, null, repairedScreenshot.issues);
+assert(repairedScreenshotResult.outbound === "0UA3420Q13JANMYREWRNN1§0LH403N13JANEWRFRANN1§0LH760N14JANFRADELNN1", "Outbound chained sells follow the heading-validated MYR-EWR-FRA-DEL route");
+assert(repairedScreenshotResult.inbound === "0UL173L11FEBCMBBLRNN1§0LH755E11FEBBLRFRANN1§0LH7603E11FEBFRAEWRNN1\n0UA3557M11FEBEWRMYRNN1", "Return sells start at CMB and keep Sabre's three-segment chain limit");
+assert(repairedScreenshotResult.segments[1]?.cabin === "PREMIUM ECONOMY" && repairedScreenshotResult.segments[4]?.cabin === "PREMIUM ECONOMY", "Premium Economy is preserved as its own cabin label, not shortened to Premium");
+assert(toRawFlights({ flights: [{ airline: "LH", flightNumber: "403", origin: "EWR", destination: "FRA", cabin: "Premium Economy", bookingClass: "N" }] })[0]?.cabin === "PREMIUM ECONOMY", "AI structured output retains Premium Economy distinctly");
+const brokenRouteGuard = reconcileFlightsWithJourneyHeadings(myrDelhiCmbMyrText, misreadScreenshotFlights.map((flight) => ({ ...flight, origin: flight.airline === "LH" && flight.number === "755" ? "KUL" : flight.origin })));
+assert(brokenRouteGuard.issues.some((issue) => issue.level === "error"), "Ambiguous/disconnected AI routes are rejected rather than trusted for memory");
+clearLearned();
+learnItinerary(myrDelhiCmbMyrText, misreadScreenshotFlights);
+const correctedCachedScreenshot = convert(myrDelhiCmbMyrText, null);
+assert(correctedCachedScreenshot.segments.map((segment) => `${segment.airline}${segment.num}:${segment.origin}-${segment.dest}`).join(",").includes("LH760:FRA-DEL,UL173:CMB-BLR,LH755:BLR-FRA"), "Previously cached misordered screenshot memory is corrected before reuse");
+clearLearned();
 
 // A single, status-free itinerary row still contains enough information to
 // build a sell; an unfamiliar carrier code must not make the parser return zero flights.

@@ -170,6 +170,8 @@ export const KNOWN_FLIGHTS: KnownFlight[] = [
   { airline: "EK", flightNumber: "2191", origin: "ZNZ", dest: "DXB", equip: "7M8", elapsed: 330 },
   { airline: "EK", flightNumber: "225", origin: "DXB", dest: "SFO", equip: "388", elapsed: 1005 },
   { airline: "TC", flightNumber: "137", origin: "ARK", dest: "ZNZ", equip: "DH8", elapsed: 70 },
+  // User-supplied SriLankan 173 schedule from the MYR-DEL / CMB-MYR screenshot.
+  { airline: "UL", flightNumber: "173", origin: "CMB", dest: "BLR", equip: "320", elapsed: 85 },
   // User-supplied schedule values from the SFO-DOH-ZNZ-ARK screenshot.
   // These exact flight/date examples provide local aircraft/duration data when
   // a compact Sabre row omits them; equipment can still vary on other dates.

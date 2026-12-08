@@ -662,7 +662,7 @@ function parseSabreBlock(text: string): {
   let anyMain = false;
   let lastSeg = 0;
   const mainRe = new RegExp(
-    `^\\s*(?:\\d+\\s+)?([A-Z]{2})\\s+(\\d{1,4})\\s+(\\d{1,2})(${MON3})\\s+([A-Z]{3})\\s+([A-Z]{3})\\s+(\\d{1,4})([AP])\\s+(\\d{1,4})([AP])(?:¥([12]))?\\s+(\\S+)\\s+(\\d{1,2})\\.(\\d{2})\\s+0\\s+N\\s+CABIN-(FIRST|BUSINESS|PREMIUM|ECONOMY)\\s*$`,
+    `^\\s*(?:\\d+\\s+)?([A-Z]{2})\\s+(\\d{1,4})\\s+(\\d{1,2})(${MON3})\\s+([A-Z]{3})\\s+([A-Z]{3})\\s+(\\d{1,4})([AP])\\s+(\\d{1,4})([AP])(?:¥([12]))?\\s+(\\S+)\\s+(\\d{1,2})\\.(\\d{2})\\s+0\\s+N\\s+CABIN-(FIRST|BUSINESS|PREMIUM(?: ECONOMY)?|ECONOMY)\\s*$`,
     "i"
   );
   const addRe = new RegExp(

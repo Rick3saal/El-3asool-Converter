@@ -30,11 +30,13 @@ import {
 } from "./knownFlights";
 import { enforceConnectionDates } from "./dates";
 import { dateStr } from "./sabre";
+import { reconcileFlightsWithJourneyHeadings } from "./itineraryConsistency";
 
 const DEFAULT_CLASS: Record<Cabin, string> = {
   FIRST: "I",
   BUSINESS: "J",
   PREMIUM: "R",
+  "PREMIUM ECONOMY": "R",
   ECONOMY: "Y",
 };
 
@@ -60,10 +62,22 @@ export function convertToSabre(
             : `⚡ Reused AI-learned memory (${learned.summary}) for fields missing from the local parse.`,
         },
       ];
+      const reconciled = reconcileFlightsWithJourneyHeadings(
+        rawText,
+        mergeSourceFlights(parse.flights, learned.flights)
+      );
+      if (reconciled.issues.some((issue) => issue.level === "error")) {
+        // Do not let a stale, structurally inconsistent learned extraction
+        // replace the deterministic parse or silently reappear as correct.
+        return convertFlights(parse.flights, fallbackCabin, [
+          ...parse.issues,
+          { level: "warn", text: "Ignored an AI-learned itinerary that conflicts with the printed trip routes." },
+        ], passengerCount);
+      }
       return convertFlights(
-        mergeSourceFlights(parse.flights, learned.flights),
+        reconciled.flights,
         fallbackCabin,
-        [...parse.issues, ...issues],
+        [...parse.issues, ...issues, ...reconciled.issues],
         passengerCount
       );
     }

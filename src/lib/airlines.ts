@@ -234,6 +234,8 @@ const NAME_TO_CODE: Record<string, string> = {
   "biman bangladesh airlines": "BG",
   "srilankan airlines": "UL",
   "sri lankan airlines": "UL",
+  srilankan: "UL",
+  "sri lankan": "UL",
   "nepal airlines": "RA",
   "uzbekistan airways": "HY",
   "air astana": "KC",
