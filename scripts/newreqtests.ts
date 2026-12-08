@@ -23,6 +23,13 @@ assert(!shouldPrintOperatedBy("AF", "Air France"), "AF and Air France are same c
 assert(!shouldPrintOperatedBy("LX", "Swiss"), "LX and Swiss are same carrier");
 assert(!shouldPrintOperatedBy("LX", "SWISS INTERNATIONAL AIR LINES"), "LX and Swiss International Air Lines are same carrier");
 
+console.log("=== SriLankan UL offline alias and supplied flight lookup ===");
+const ulOfflineResult = convert("1 UL 173 L 11FEB CMB BLR SS1 105A 230A", null);
+assert(ulOfflineResult.segments.length === 1 && ulOfflineResult.segments[0]?.airline === "UL", "UL 173 compact Sabre row is parsed locally without AI");
+assert(ulOfflineResult.segments[0]?.equip === "320" && ulOfflineResult.segments[0]?.elapsed === 85, "Supplied UL 173 aircraft and duration are filled from the offline flight table");
+assert(!shouldAutoRunAi(ulOfflineResult) && ulOfflineResult.issues.length === 0, "Known UL 173 schedule needs no online lookup");
+assert(lookupKnownFlight("UL", "173", "CMB", "BLR")?.equip === "320", "UL 173 is in the offline exact-flight reference list");
+
 console.log("=== Screenshot itinerary headings repair wrong AI endpoint and connection order ===");
 const myrDelhiCmbMyrText = `Myrtle Beach (MYR) → Delhi (DEL) on Wed, Jan 13
 Myrtle Beach (MYR) → Newark (EWR) on Wed, Jan 13
