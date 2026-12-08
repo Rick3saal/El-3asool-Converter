@@ -1,5 +1,6 @@
 import type { Issue, RawFlight } from "./types";
 import { splitDirections } from "./parser";
+import { lookupKnownFlight } from "./knownFlights";
 
 interface JourneyHeading {
   origin: string;
@@ -20,6 +21,24 @@ function journeyHeadings(text: string): JourneyHeading[] {
     if (!found.some((item) => item.origin === heading.origin && item.dest === heading.dest)) found.push(heading);
   }
   return found;
+}
+
+/** Correct AI/cache route fields from exact user-supplied flight references.
+ * Call before merging the current deterministic parse so explicit source rows
+ * retain priority over these known-flight fallbacks.
+ */
+export function correctKnownFlightRoutes(flights: RawFlight[]): { flights: RawFlight[]; issues: Issue[] } {
+  const issues: Issue[] = [];
+  const corrected = flights.map((flight) => {
+    const known = lookupKnownFlight(flight.airline, flight.number);
+    if (!known?.origin || !known.dest || (known.origin === flight.origin && known.dest === flight.dest)) return flight;
+    issues.push({
+      level: "info",
+      text: `${flight.airline} ${flight.number} route ${flight.origin} → ${flight.dest} corrected to ${known.origin} → ${known.dest} using its exact offline flight reference.`,
+    });
+    return { ...flight, origin: known.origin, dest: known.dest };
+  });
+  return { flights: corrected, issues };
 }
 
 /**

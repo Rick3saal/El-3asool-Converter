@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "./utils/cn";
 import { assembleFromSegments, convertFlights, convertToSabre, mergeAiFallback } from "./lib/converter";
 import { saveLearnedClass } from "./lib/cabinClasses";
-import { reconcileFlightsWithJourneyHeadings } from "./lib/itineraryConsistency";
+import { correctKnownFlightRoutes, reconcileFlightsWithJourneyHeadings } from "./lib/itineraryConsistency";
 import type { Cabin, ConverterResult, Issue, Segment } from "./lib/types";
 import { ocrImage } from "./lib/ocr";
 import {
@@ -956,14 +956,15 @@ export default function App() {
         // reader owns anything it can tie to an individual flight row. This
         // prevents journey-summary clocks (e.g. Swiss 5:30 PM) replacing a
         // leg's printed arrival (AI 2409 8:50 AM).
-        const mergedFlights = mergeAiFallback(rawText, extractedFlights);
+        const knownRoutes = correctKnownFlightRoutes(extractedFlights);
+        const mergedFlights = mergeAiFallback(rawText, knownRoutes.flights);
         const reconciled = reconcileFlightsWithJourneyHeadings(rawText, mergedFlights);
         if (reconciled.issues.some((issue) => issue.level === "error")) {
           setAiError("AI extraction conflicts with the itinerary's trip headings or connection order. I left the local result unchanged and did not save this extraction to memory. Please review the source or retry AI Assist.");
           return;
         }
         const flights = reconciled.flights;
-        const out = convertFlights(flights, fallbackCabin, reconciled.issues, passengerCountRef.current);
+        const out = convertFlights(flights, fallbackCabin, [...knownRoutes.issues, ...reconciled.issues], passengerCountRef.current);
         setResult(out);
 
         // Auto-learn only after the route structure passes the heading and

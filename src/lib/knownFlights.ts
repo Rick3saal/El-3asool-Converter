@@ -169,6 +169,8 @@ export const KNOWN_FLIGHTS: KnownFlight[] = [
   { airline: "EK", flightNumber: "2052", origin: "DXB", dest: "ZNZ", equip: "7M9", elapsed: 330 },
   { airline: "EK", flightNumber: "2191", origin: "ZNZ", dest: "DXB", equip: "7M8", elapsed: 330 },
   { airline: "EK", flightNumber: "225", origin: "DXB", dest: "SFO", equip: "388", elapsed: 1005 },
+  // User-supplied Lufthansa 760 route/equipment from the MYR-DEL screenshot.
+  { airline: "LH", flightNumber: "760", origin: "FRA", dest: "DEL", equip: "787", elapsed: 465 },
   { airline: "TC", flightNumber: "137", origin: "ARK", dest: "ZNZ", equip: "DH8", elapsed: 70 },
   // User-supplied SriLankan 173 schedule from the MYR-DEL / CMB-MYR screenshot.
   { airline: "UL", flightNumber: "173", origin: "CMB", dest: "BLR", equip: "320", elapsed: 85 },

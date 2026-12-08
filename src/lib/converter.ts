@@ -30,7 +30,7 @@ import {
 } from "./knownFlights";
 import { enforceConnectionDates } from "./dates";
 import { dateStr } from "./sabre";
-import { reconcileFlightsWithJourneyHeadings } from "./itineraryConsistency";
+import { correctKnownFlightRoutes, reconcileFlightsWithJourneyHeadings } from "./itineraryConsistency";
 
 const DEFAULT_CLASS: Record<Cabin, string> = {
   FIRST: "I",
@@ -62,9 +62,10 @@ export function convertToSabre(
             : `⚡ Reused AI-learned memory (${learned.summary}) for fields missing from the local parse.`,
         },
       ];
+      const knownRoutes = correctKnownFlightRoutes(learned.flights);
       const reconciled = reconcileFlightsWithJourneyHeadings(
         rawText,
-        mergeSourceFlights(parse.flights, learned.flights)
+        mergeSourceFlights(parse.flights, knownRoutes.flights)
       );
       if (reconciled.issues.some((issue) => issue.level === "error")) {
         // Do not let a stale, structurally inconsistent learned extraction
@@ -77,7 +78,7 @@ export function convertToSabre(
       return convertFlights(
         reconciled.flights,
         fallbackCabin,
-        [...parse.issues, ...issues, ...reconciled.issues],
+        [...parse.issues, ...issues, ...knownRoutes.issues, ...reconciled.issues],
         passengerCount
       );
     }

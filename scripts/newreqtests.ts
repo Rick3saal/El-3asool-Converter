@@ -6,7 +6,7 @@ import { shouldPrintOperatedBy } from "../src/lib/sabre";
 import { inferFleetRouteEquipment, inferRouteEquipment, lookupKnownFlight } from "../src/lib/knownFlights";
 import { ocrCleanText, parseItineraryText } from "../src/lib/parser";
 import { needsFinePrintPass } from "../src/lib/ocr";
-import { reconcileFlightsWithJourneyHeadings } from "../src/lib/itineraryConsistency";
+import { correctKnownFlightRoutes, reconcileFlightsWithJourneyHeadings } from "../src/lib/itineraryConsistency";
 
 function assert(condition: boolean, msg: string) {
   if (!condition) {
@@ -27,6 +27,10 @@ console.log("=== SriLankan UL offline alias and supplied flight lookup ===");
 const ulOfflineResult = convert("1 UL 173 L 11FEB CMB BLR SS1 105A 230A", null);
 assert(ulOfflineResult.segments.length === 1 && ulOfflineResult.segments[0]?.airline === "UL", "UL 173 compact Sabre row is parsed locally without AI");
 assert(ulOfflineResult.segments[0]?.equip === "320" && ulOfflineResult.segments[0]?.elapsed === 85, "Supplied UL 173 aircraft and duration are filled from the offline flight table");
+const offlineLh760Correction = correctKnownFlightRoutes([{ airline: "LH", number: "760", origin: "FRA", dest: "MYR", arrDay: 1, order: 0 }]);
+assert(offlineLh760Correction.flights[0]?.origin === "FRA" && offlineLh760Correction.flights[0]?.dest === "DEL", "Exact offline LH 760 route reference corrects the AI's unsupported MYR endpoint even when OCR drops trip headings");
+const explicitLocalLh760 = mergeSourceFlights([{ airline: "LH", number: "760", origin: "FRA", dest: "BLR", date: { day: 14, month: 1 }, dep: 800, arr: 95, arrDay: 1, order: 0 }], offlineLh760Correction.flights);
+assert(explicitLocalLh760[0]?.dest === "BLR", "An explicit current local route still takes priority over the offline LH 760 fallback");
 assert(!shouldAutoRunAi(ulOfflineResult) && ulOfflineResult.issues.length === 0, "Known UL 173 schedule needs no online lookup");
 assert(lookupKnownFlight("UL", "173", "CMB", "BLR")?.equip === "320", "UL 173 is in the offline exact-flight reference list");
 
