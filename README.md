@@ -83,8 +83,11 @@ never take the deployment down.
 
 ```
 index.html            entry HTML (meta tags, fonts)
-src/App.tsx           the whole UI
-src/lib/parser.ts     deterministic itinerary parser
+src/App.tsx           app state and page layout
+src/components/       top bar, output cards, flight editor, AI and learning panels
+src/lib/parser.ts     deterministic itinerary parser (entry point)
+src/lib/parsing/      its parts: text clean-up, tokens, Sabre/GDS rows, generic reader, directions
+src/lib/redact.ts     removes personal details before AI Assist
 src/lib/converter.ts  Sabre sell-entry / itinerary formatting
 src/lib/ai.ts         optional browser-side AI assist (Gemini / OpenAI / custom)
 src/lib/ocr.ts        Tesseract.js OCR for screenshots
@@ -161,6 +164,8 @@ across the fallback models before reporting itself temporarily unavailable.
 - **OCR** runs in the browser; Tesseract's worker/WASM/language files load from the jsDelivr CDN on
   first use, so the visitor needs internet access at that moment. Text is never sent anywhere.
 - **AI Assist** calls the selected provider directly from the browser; keys live in local storage.
+  `src/lib/redact.ts` removes recognised passenger names, contacts, booking references and ticket
+  numbers first. It is best-effort: a name printed with no label or title can still get through.
 - **Self-learning rules and learned itineraries** are stored in local storage, scoped per domain.
 
 ## Moving to a different domain

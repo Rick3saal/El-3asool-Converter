@@ -28,7 +28,7 @@ import {
   inferRouteEquipment,
   lookupKnownFlight,
 } from "./knownFlights";
-import { enforceConnectionDates } from "./dates";
+import { enforceConnectionDates, isRealDate } from "./dates";
 import { dateStr } from "./sabre";
 import { correctKnownFlightRoutes, reconcileFlightsWithJourneyHeadings } from "./itineraryConsistency";
 
@@ -184,6 +184,15 @@ export function convertFlights(
   passengerCount = 1
 ): ConverterResult {
   const issues: Issue[] = [...baseIssues];
+  // Take impossible dates out before anything does date arithmetic: rolling
+  // 30FEB forward would quietly turn a typo into a plausible, wrong date.
+  const impossibleDates = new Map<string, string>();
+  const flightKey = (f: RawFlight) => `${f.airline}|${f.number}|${f.origin}|${f.dest}`;
+  flights = flights.map((f) => {
+    if (!f.date?.day || !f.date.month || isRealDate(f.date)) return f;
+    impossibleDates.set(flightKey(f), dateStr(f.date.day, f.date.month));
+    return { ...f, date: undefined };
+  });
   const missingCabinFlights: string[] = [];
   const unknownClassQuestions: UnknownClassQuestion[] = [];
   const failedOperatorFlights: string[] = [];
@@ -230,6 +239,15 @@ export function convertFlights(
   for (const f of ordered) {
     const label = `${f.airline} ${displayFlightNumber(f.number, f.airline)}`;
     const route = f.origin && f.dest ? ` (${f.origin} → ${f.dest})` : "";
+    const badDate = impossibleDates.get(flightKey(f));
+    if (badDate) {
+      excluded.push(`${label}${route}`);
+      issues.push({
+        level: "error",
+        text: `${label}${route}: ${badDate} is not a real date — correct it in the itinerary text so the segment can be built.`,
+      });
+      continue;
+    }
     const missing: string[] = [];
     if (!f.origin) missing.push("origin");
     if (!f.dest) missing.push("destination");
@@ -393,7 +411,7 @@ export function convertFlights(
     segments.push({
       airline: f.airline,
       num: displayFlightNumber(f.number, f.airline),
-      date: { day: f.date!.day, month: f.date!.month, raw: f.date!.raw },
+      date: { day: f.date!.day, month: f.date!.month },
       origin: f.origin!,
       dest: f.dest!,
       dep: f.dep!,
@@ -459,6 +477,14 @@ export function assembleFromSegments(
 ): ConverterResult {
   const outSegs = segments.filter((s) => s.direction === "OUT");
   const inSegs = segments.filter((s) => s.direction === "IN");
+  // hand edits come straight here, so an impossible date has to be caught again
+  issues = [
+    ...issues,
+    ...segments.filter((s) => !isRealDate(s.date)).map((s): Issue => ({
+      level: "error",
+      text: `${s.airline} ${s.num} (${s.origin} → ${s.dest}): ${dateStr(s.date.day, s.date.month)} is not a real date.`,
+    })),
+  ];
   const segsInOrder = segments; // numbered continuously as parsed (out then in)
 
   // continuous numbering
