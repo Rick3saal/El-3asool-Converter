@@ -37,6 +37,8 @@ export function OutputCard({
   text,
   emptyText,
   copied,
+  locked,
+  asking,
   onCopy,
   className,
   wrap,
@@ -48,6 +50,10 @@ export function OutputCard({
   text: string;
   emptyText?: string;
   copied: boolean;
+  /** AI is still reading, so this text may change */
+  locked?: boolean;
+  /** the trip has an error and the next press copies it anyway */
+  asking?: boolean;
   onCopy: () => void;
   className?: string;
   wrap: boolean;
@@ -98,7 +104,7 @@ export function OutputCard({
               ⤢
             </button>
           )}
-          <CopyButton label="Copy" copied={copied} disabled={!has} onCopy={onCopy} />
+          <CopyButton label={asking ? "Copy anyway?" : "Copy"} copied={copied} disabled={!has || locked} onCopy={onCopy} />
         </div>
       </header>
       {has ? (

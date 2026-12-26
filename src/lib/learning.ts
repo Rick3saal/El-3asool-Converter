@@ -121,14 +121,13 @@ function readJSON<T>(key: string, fallback: T): T {
   return fallback;
 }
 
-function writeJSON(key: string, value: unknown): void {
-  const s = storage();
-  if (s) {
-    try {
-      s.setItem(key, JSON.stringify(value));
-    } catch {
-      /* quota */
-    }
+/** false when the browser refused to store it (usually: no room left) */
+function writeJSON(key: string, value: unknown): boolean {
+  try {
+    storage()?.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -141,10 +140,10 @@ function flightMap(): Map<string, FlightCorrection> {
   return memFlights;
 }
 
-function saveFlights(map: Map<string, FlightCorrection>): void {
-  const s = storage();
-  if (s) writeJSON(LS_FLIGHTS, Array.from(map.values()));
-  else memFlights = new Map(map);
+function saveFlights(map: Map<string, FlightCorrection>): boolean {
+  if (storage()) return writeJSON(LS_FLIGHTS, Array.from(map.values()));
+  memFlights = new Map(map);
+  return true;
 }
 
 function aircraftMap(): Map<string, AircraftCorrection> {
@@ -156,10 +155,10 @@ function aircraftMap(): Map<string, AircraftCorrection> {
   return memAircraft;
 }
 
-function saveAircraft(map: Map<string, AircraftCorrection>): void {
-  const s = storage();
-  if (s) writeJSON(LS_AIRCRAFT, Array.from(map.values()));
-  else memAircraft = new Map(map);
+function saveAircraft(map: Map<string, AircraftCorrection>): boolean {
+  if (storage()) return writeJSON(LS_AIRCRAFT, Array.from(map.values()));
+  memAircraft = new Map(map);
+  return true;
 }
 
 function itineraryMap(): Map<string, LearnedItinerary> {
@@ -171,10 +170,10 @@ function itineraryMap(): Map<string, LearnedItinerary> {
   return memItineraries;
 }
 
-function saveItineraries(map: Map<string, LearnedItinerary>): void {
-  const s = storage();
-  if (s) writeJSON(LS_ITINERARIES, Array.from(map.values()));
-  else memItineraries = new Map(map);
+function saveItineraries(map: Map<string, LearnedItinerary>): boolean {
+  if (storage()) return writeJSON(LS_ITINERARIES, Array.from(map.values()));
+  memItineraries = new Map(map);
+  return true;
 }
 
 function knowledgeMap(): Map<string, FlightKnowledge> {
@@ -186,10 +185,10 @@ function knowledgeMap(): Map<string, FlightKnowledge> {
   return memKnowledge;
 }
 
-function saveKnowledge(map: Map<string, FlightKnowledge>): void {
-  const s = storage();
-  if (s) writeJSON(LS_KNOWLEDGE, Array.from(map.values()));
-  else memKnowledge = new Map(map);
+function saveKnowledge(map: Map<string, FlightKnowledge>): boolean {
+  if (storage()) return writeJSON(LS_KNOWLEDGE, Array.from(map.values()));
+  memKnowledge = new Map(map);
+  return true;
 }
 
 /* ---------------- keys & normalization ---------------- */
@@ -511,31 +510,57 @@ export function learnedCount(): number {
   return itineraryMap().size + flightMap().size + aircraftMap().size;
 }
 
+/**
+ * Drop what is remembered about these flights, unless another saved trip uses
+ * them or a person corrected them by hand.
+ */
+function forgetUnusedFlights(flights: { airline: string; number: string }[]): void {
+  const inTrips = new Set<string>();
+  for (const it of itineraryMap().values()) for (const f of it.flights) inTrips.add(knowledgeKey(f.airline, f.number));
+  const unused = new Set(flights.map((f) => knowledgeKey(f.airline, f.number)).filter((k) => !inTrips.has(k)));
+  if (unused.size === 0) return;
+
+  const corrections = flightMap();
+  const facts = knowledgeMap();
+  const byHand = new Set<string>();
+  for (const [key, f] of Array.from(corrections)) {
+    const k = knowledgeKey(f.airline, f.num);
+    if (!unused.has(k)) continue;
+    // records from before the source was noted count as a person's work
+    if (f.cabinFromAi === true) corrections.delete(key);
+    else byHand.add(k);
+  }
+  for (const k of unused) if (!byHand.has(k)) facts.delete(k);
+  saveFlights(corrections);
+  saveKnowledge(facts);
+}
+
 export function forgetItinerary(id: string): void {
   const map = itineraryMap();
+  const gone = map.get(id);
+  if (!gone) return;
   map.delete(id);
   saveItineraries(map);
+  forgetUnusedFlights(gone.flights);
 }
 
 export function forgetItineraryForText(rawText: string): boolean {
   const normKey = normalizeItineraryKey(rawText);
   const skelKey = skeletonItineraryKey(rawText);
-  const map = itineraryMap();
-  let deleted = false;
-  for (const [id, it] of Array.from(map.entries())) {
-    if (it.normalizedKey === normKey || (skelKey.length > 20 && it.skeletonKey === skelKey)) {
-      map.delete(id);
-      deleted = true;
-    }
-  }
-  if (deleted) saveItineraries(map);
-  return deleted;
+  const ids = Array.from(itineraryMap().values())
+    .filter((it) => it.normalizedKey === normKey || (skelKey.length > 20 && it.skeletonKey === skelKey))
+    .map((it) => it.id);
+  ids.forEach(forgetItinerary);
+  return ids.length > 0;
 }
 
 export function forgetFlight(key: string): void {
   const map = flightMap();
+  const gone = map.get(key);
+  if (!gone) return;
   map.delete(key);
   saveFlights(map);
+  forgetUnusedFlights([{ airline: gone.airline, number: gone.num }]);
 }
 
 export function forgetAircraft(phrase: string): void {
@@ -549,6 +574,53 @@ export function clearLearned(): void {
   saveAircraft(new Map());
   saveItineraries(new Map());
   saveKnowledge(new Map());
+}
+
+/* ---------------- public API: Backup ---------------- */
+
+export interface RuleSet {
+  itineraries: LearnedItinerary[];
+  flights: FlightCorrection[];
+  aircraft: AircraftCorrection[];
+  knowledge: FlightKnowledge[];
+}
+
+export function exportRules(): RuleSet {
+  return {
+    itineraries: Array.from(itineraryMap().values()),
+    flights: Array.from(flightMap().values()),
+    aircraft: Array.from(aircraftMap().values()),
+    knowledge: Array.from(knowledgeMap().values()),
+  };
+}
+
+/** Add rules; the newer of two equal ones stays. Returns how many visible rules are new, or null if there was no room. */
+export function mergeRules(rules: RuleSet): number | null {
+  const merge = <T extends { updatedAt: number }>(now: Map<string, T>, extra: T[], keyOf: (v: T) => string) => {
+    const out = new Map(now);
+    for (const v of extra) {
+      const have = out.get(keyOf(v));
+      if (!have || v.updatedAt > have.updatedAt) out.set(keyOf(v), v);
+    }
+    return out;
+  };
+  const before = { i: itineraryMap(), f: flightMap(), a: aircraftMap(), k: knowledgeMap() };
+  // The same trip has another id in another browser: its text is what counts.
+  const trips = merge(
+    new Map(Array.from(before.i.values()).map((it) => [it.normalizedKey, it])), rules.itineraries, (it) => it.normalizedKey
+  );
+  const i = new Map(Array.from(trips.values()).map((it) => [it.id, it]));
+  const f = merge(before.f, rules.flights, (v) => flightKey(v.airline, v.num, v.origin, v.dest));
+  const a = merge(before.a, rules.aircraft, (v) => v.phrase);
+  const k = merge(before.k, rules.knowledge, (v) => knowledgeKey(v.airline, v.number));
+  if (!(saveItineraries(i) && saveFlights(f) && saveAircraft(a) && saveKnowledge(k))) {
+    saveItineraries(before.i);
+    saveFlights(before.f);
+    saveAircraft(before.a);
+    saveKnowledge(before.k);
+    return null;
+  }
+  return i.size + f.size + a.size - before.i.size - before.f.size - before.a.size;
 }
 
 /** Apply learned aircraft phrases to a raw equipment text. */
