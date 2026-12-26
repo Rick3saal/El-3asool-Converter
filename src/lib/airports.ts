@@ -244,3 +244,15 @@ export function sameCity(a: string | undefined, b: string | undefined): boolean 
   const cb = airportCity(b);
   return !!ca && !!cb && ca === cb;
 }
+
+/**
+ * An AI often subtracts the printed clocks and forgets the time zones. Where
+ * both zones are known, leave the duration to be worked out from the times.
+ */
+export function withoutGuessedDuration<
+  T extends { origin?: string; dest?: string; dep?: number; arr?: number; date?: { day: number; month: number }; elapsed?: number; elapsedExplicit?: boolean },
+>(flight: T): T {
+  if (!flight.origin || !flight.dest || flight.dep === undefined || flight.arr === undefined) return flight;
+  if (!estimateElapsed(flight.origin, flight.dest, flight.dep, flight.arr, flight.date).confident) return flight;
+  return { ...flight, elapsed: undefined, elapsedExplicit: false };
+}

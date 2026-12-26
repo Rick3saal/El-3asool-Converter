@@ -3,6 +3,7 @@
  * Both TEXT and IMAGE (OCR) flows converge here — one conversion path,
  * one formatter, one validator.
  */
+import { withoutGuessedDuration } from "./airports";
 import { isComplete } from "./parsing/flexible";
 import { Cabin, ConverterResult, Issue, RawFlight, Segment, SourceStated, UnknownClassQuestion } from "./types";
 import { parsePreprocessedItinerary, preprocessText, splitDirections } from "./parser";
@@ -63,7 +64,7 @@ export function convertToSabre(
             : `⚡ Reused AI-learned memory (${learned.summary}) for fields missing from the local parse.`,
         },
       ];
-      const knownRoutes = correctKnownFlightRoutes(learned.flights);
+      const knownRoutes = correctKnownFlightRoutes(learned.flights.map(withoutGuessedDuration));
       const reconciled = reconcileFlightsWithJourneyHeadings(
         rawText,
         mergeSourceFlights(learned.isAdaptedDates ? parse.flights : preferComplete(parse.flights, knownRoutes.flights), knownRoutes.flights)

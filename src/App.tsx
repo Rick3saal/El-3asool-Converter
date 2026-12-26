@@ -112,6 +112,8 @@ export default function App() {
   /** transient "busy / retrying…" status while backoff + model fallback run */
   const [aiRetry, setAiRetry] = useState("");
   const aiAutoRef = useRef<string>("");
+  /** number of the latest AI run; an older one must not touch the page */
+  const aiRunRef = useRef(0);
 
   const cacheRef = useRef(new Map<string, ConverterResult>());
   const lastImageRef = useRef<{ key: string; ocrText: string } | null>(null);
@@ -400,6 +402,9 @@ export default function App() {
         return;
       }
       if (!rawText.trim() && !picture) return;
+      const run = ++aiRunRef.current;
+      const outdated = () => run !== aiRunRef.current;
+      aiAutoRef.current = rawText; // no second, automatic run next to this one
       setAiBusy(true);
       setAiError("");
       setAiNote("");
@@ -410,10 +415,13 @@ export default function App() {
         // retried with exponential backoff and then across the fallback models.
         // The user sees a calm "busy / retrying" note instead of a raw error.
         const extractedFlights = await extractFlightsWithAI(rawText, ai, {
-          onAttempt: (info) => setAiRetry(info.message),
+          onAttempt: (info) => {
+            if (!outdated()) setAiRetry(info.message);
+          },
           onUnidentified: (labels) => unidentified.push(...labels),
           image: picture ? { mimeType: picture.type || "image/png", data: await fileToBase64(picture) } : undefined,
         });
+        if (outdated()) return;
         setAiRetry("");
         // AI is useful for unfamiliar layouts and missing fields, but the local
         // reader owns anything it can tie to an individual flight row. This
@@ -463,6 +471,7 @@ export default function App() {
           setAiNote(`AI read ${flights.length} flight${flights.length > 1 ? "s" : ""}. Review the output below.`);
         }
       } catch (e) {
+        if (outdated()) return;
         setAiRetry("");
         // A temporarily overloaded model must never look like a converter or
         // itinerary failure, and never corrupts the local parser's result.
@@ -482,11 +491,20 @@ export default function App() {
           );
         }
       } finally {
-        setAiBusy(false);
+        if (!outdated()) setAiBusy(false);
       }
     },
     [ai, fallbackCabin, learningOn]
   );
+
+  /* New text: whatever the AI is still reading belongs to the previous trip. */
+  useEffect(() => {
+    aiRunRef.current++;
+    setAiBusy(false);
+    setAiRetry("");
+    setAiNote("");
+    setAiError("");
+  }, [text]);
 
   /* Auto-run AI when it is enabled and the local parser could not build a
    * complete result (missing fields / skipped flights). Manual button always

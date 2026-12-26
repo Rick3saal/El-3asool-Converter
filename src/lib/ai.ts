@@ -9,6 +9,7 @@
  *
  * The user supplies their own API key, stored only in this browser.
  */
+import { withoutGuessedDuration } from "./airports";
 import type { Cabin, ConverterResult, RawFlight } from "./types";
 import { timeToMinutes } from "./aiTime";
 import { redactPersonalDetails } from "./redact";
@@ -956,7 +957,7 @@ export async function extractFlightsWithAI(
       /* the first answer still stands */
     }
   }
-  const flights = toRawFlights(json);
+  const flights = toRawFlights(json).map(withoutGuessedDuration);
   if (missing.length > 0) opts.onUnidentified?.(missing);
   if (flights.length === 0) {
     throw new AiError(
