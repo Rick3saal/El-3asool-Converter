@@ -83,8 +83,11 @@ never take the deployment down.
 
 ```
 index.html            entry HTML (meta tags, fonts)
-src/App.tsx           the whole UI
-src/lib/parser.ts     deterministic itinerary parser
+src/App.tsx           app state and page layout
+src/components/       top bar, output cards, flight editor, AI and learning panels
+src/lib/parser.ts     deterministic itinerary parser (entry point)
+src/lib/parsing/      its parts: text clean-up, tokens, Sabre/GDS rows, generic reader, directions
+src/lib/redact.ts     removes personal details before AI Assist
 src/lib/converter.ts  Sabre sell-entry / itinerary formatting
 src/lib/ai.ts         optional browser-side AI assist (Gemini / OpenAI / custom)
 src/lib/ocr.ts        Tesseract.js OCR for screenshots
