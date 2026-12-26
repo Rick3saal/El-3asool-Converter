@@ -4,7 +4,8 @@
  * It must never produce a wrong flight quietly.
  */
 import { AiError, checkAiKey, extractFlightsWithAI, factsNotInSource, type AiSettings } from "../src/lib/ai";
-import { convertToSabre } from "../src/lib/converter";
+import { aiDisagreements, convertFlights, convertToSabre, mergeAiFallback } from "../src/lib/converter";
+import { clearLearned, learnFlightKnowledge } from "../src/lib/learning";
 
 /** Layouts that are honestly incomplete, ambiguous, or prose: flagging is the right answer. */
 const MUST_FLAG = new Set(["no-codes", "mixed-one-bad", "ambiguous-date", "missing-time", "amadeus-availability"]);
@@ -262,6 +263,40 @@ const noSleep = async () => {};
   const flights = value as Parameters<typeof factsNotInSource>[1];
   check("printed facts are not reported", factsNotInSource("EK202 JFK DXB 16MAR 11:00 PM 7:55pm", flights).length === 0, factsNotInSource("EK202 JFK DXB 16MAR 11:00 PM 7:55pm", flights).join());
   check("invented facts are reported", /flight number.*arrival time/.test(factsNotInSource("Emirates JFK to DXB leaving 2300", flights).join()));
+}
+/* ---- a trip described in prose: memory and misread clocks must not win over the AI ---- */
+{
+  const prose = `Emirates 202 leaves New York on 16 March at 11pm and lands in Dubai the next evening at 7:55pm, business.
+Then Emirates 923 from Dubai on 19 March, leaving at quarter past eight in the morning and reaching Cairo at 10:15 the same morning, economy.
+Home with Egyptair 985 on the 28th, Cairo to New York, half past nine in the morning until 2:50 in the afternoon, business.
+After that a JetBlue flight from New York to Boston the same evening, 6:05pm to 7:20pm, economy. I don't have the flight number.`;
+  clearLearned();
+  learnFlightKnowledge({ airline: "MS", number: "985", origin: "CAI", dest: "JFK", dep: 600, arr: 875, arrDay: 0, order: 0 });
+  const out = convertToSabre(prose, null, 1);
+  check("a remembered route is never passed off as read", out.issues.some((i) => i.level === "error" && /MS 985.*memory/.test(i.text)), JSON.stringify(out.issues));
+  const ai = [
+    flight(),
+    flight({ flightNumber: "923", origin: "DXB", destination: "CAI", date: { day: 19, month: 3 }, departure: "08:15", arrival: "10:15", arrivalDayOffset: 0, cabin: "ECONOMY" }),
+    flight({ airline: "MS", flightNumber: "985", origin: "CAI", destination: "JFK", date: { day: 28, month: 3 }, departure: "09:30", arrival: "14:50", arrivalDayOffset: 0 }),
+  ];
+  const { value } = await withReplies([{ flights: ai }], () => extractFlightsWithAI(prose, settings, { sleep: noSleep }));
+  const merged = convertFlights(mergeAiFallback(prose, value as Parameters<typeof mergeAiFallback>[1]), null, [], 1);
+  const got = merged.segments.map((s) => `${s.airline}${s.num} ${s.origin}-${s.dest} ${s.date.day}/${s.date.month} ${clock(s.dep)}-${clock(s.arr)}+${s.arrDay} ${s.cabin}`).join(" | ");
+  check("the AI can correct a flight the converter misread",
+    got === "EK202 JFK-DXB 16/3 2300-1955+1 BUSINESS | EK923 DXB-CAI 19/3 815-1015+0 ECONOMY | MS985 CAI-JFK 28/3 930-1450+0 BUSINESS", got);
+  clearLearned();
+  const row = "1 BA 154 16MAR CAI LHR 830A 1225P";
+  const wrong = await withReplies([{ flights: [flight({ airline: "BA", flightNumber: "154", origin: "CAI", destination: "LHR", departure: "08:30", arrival: "13:25", arrivalDayOffset: 0 })] }],
+    () => extractFlightsWithAI(row, settings, { sleep: noSleep }));
+  const wrongFlights = wrong.value as Parameters<typeof mergeAiFallback>[1];
+  check("a complete printed row still beats the AI", mergeAiFallback(row, wrongFlights)[0].arr === 745);
+  check("and the disagreement is reported", /BA 154: arrival time/.test(aiDisagreements(row, wrongFlights).join()));
+}
+{
+  const { value, sent } = await withReplies([{ status: 503 }, { flights: [flight()] }], () => extractFlightsWithAI("x", settings, { sleep: noSleep }));
+  check("a busy model is left at once for the next one", Array.isArray(value) && sent.length === 2 && sent[0].url !== sent[1].url);
+  const down = await withReplies([{ status: 503 }], () => extractFlightsWithAI("x", settings, { sleep: noSleep }));
+  check("when all are busy it goes round again, then stops", down.value instanceof AiError && new Set(down.sent.map((c) => c.url)).size * 3 === down.sent.length, String(down.sent.length));
 }
 for (const [status, body, ok, words] of [
   [200, "{}", true, /works/], [400, "API key not valid", false, /not accepted/], [401, "{}", false, /wait one minute/],

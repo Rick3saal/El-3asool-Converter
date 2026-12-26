@@ -299,7 +299,7 @@ function build(anchor: Ev, evs: Ev[], heading: ParsedDate | undefined, onlyCabin
 }
 
 export const isComplete = (f: RawFlight): boolean =>
-  !!f.origin && !!f.dest && !!f.date && f.dep !== undefined && f.arr !== undefined;
+  !f.fromMemory && !!f.origin && !!f.dest && !!f.date && f.dep !== undefined && f.arr !== undefined;
 
 export function parseFlexible(text: string): { flights: RawFlight[] } {
   const evs = scan(text);
