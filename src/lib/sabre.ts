@@ -166,8 +166,7 @@ export function validateOutput(
   // main itinerary lines only (operated-by notes start with "*")
   for (const l of mainLines) {
     if (!/^\d+ /.test(l)) continue;
-    const m = /^\d+ ([A-Z]{2}) (\d{1,4}) /.exec(l);
-    if (m && /[A-Z]/.test(l.slice(l.indexOf(m[2]) + m[2].length + 1, l.indexOf(m[2]) + m[2].length + 2))) {
+    if (/^\d+ [A-Z0-9]{2} \d{1,4} [A-Z]/.test(l)) {
       issues.push({ level: "error", text: "Internal: booking class in main itinerary." });
     }
     if (!/ {2}CABIN-(FIRST|BUSINESS|PREMIUM(?: ECONOMY)?|ECONOMY)$/.test(l)) {

@@ -92,7 +92,6 @@ src/lib/learning.ts   self-learning rules kept in localStorage
 scripts/              parser self-tests (run with npm run selftest)
 public/               favicon, webmanifest, social preview
 vercel.json           Vercel build + header settings (authoritative)
-netlify.toml          equivalent settings for a Netlify deploy
 ```
 
 ### Why the build tooling sits in `dependencies`
@@ -169,11 +168,3 @@ across the fallback models before reporting itself temporarily unavailable.
 Local storage does not transfer between origins. Rules learned on `localhost`, a preview URL or an
 older domain will not appear on the final domain — start (or re-import) learning on the permanent
 production domain.
-
-## Alternatives
-
-- **Netlify**: the included `netlify.toml` supplies the same build settings; or run `npm run build`
-  and drop the `dist/` folder onto Netlify Drop.
-- **GitHub Pages**: `.github/workflows/deploy-pages.yml` builds and publishes `dist/`, but only
-  when run manually (it is `workflow_dispatch`-only so it never competes with Vercel or fails on
-  every push). Enable *Repository Settings > Pages > GitHub Actions* first.
