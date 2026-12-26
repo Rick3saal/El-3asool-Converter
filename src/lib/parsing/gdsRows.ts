@@ -20,7 +20,7 @@ function parseCompactGdsDate(raw: string): ParsedDate | undefined {
   const day = Number(m[1]);
   const month = GDS_MONTH_NUM[m[2].toUpperCase()];
   if (!month || day < 1 || day > 31) return undefined;
-  return { day, month, raw: `${String(day).padStart(2, "0")}${m[2].toUpperCase()}` };
+  return { day, month };
 }
 
 function parseCompactGdsTime(raw: string): number | undefined {

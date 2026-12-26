@@ -573,7 +573,7 @@ export function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
         depTok = dateToks.slice().sort((a, b) => tokDist(a, core) - tokDist(b, core))[0];
       }
       if (depTok) {
-        w.date = { day: depTok.day!, month: depTok.month!, raw: depTok.raw };
+        w.date = { day: depTok.day!, month: depTok.month! };
         // printed inside this flight's own block — authoritative
         w.dateExplicit = true;
       }
@@ -595,7 +595,7 @@ export function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
         .filter((t) => t.kind === "DATE" && t.end <= core.start && t.month && t.day)
         .sort((a, b) => b.start - a.start);
       if (before.length > 0 && core.start - before[0].end < 420) {
-        w.date = { day: before[0].day!, month: before[0].month!, raw: before[0].raw };
+        w.date = { day: before[0].day!, month: before[0].month! };
       }
     }
 

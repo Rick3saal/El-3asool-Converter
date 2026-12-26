@@ -25,8 +25,6 @@ export function doy(d: ParsedDate): number {
 
 /**
  * Add (or, with a negative n, subtract) whole days from a day/month pair.
- * `raw` is intentionally dropped: a shifted date no longer matches the text
- * that was printed in the source, and Sabre formatting prefers `raw` verbatim.
  */
 export function addDays(d: ParsedDate, n: number): ParsedDate {
   let day = d.day;

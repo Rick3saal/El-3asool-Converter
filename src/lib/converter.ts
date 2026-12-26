@@ -411,7 +411,7 @@ export function convertFlights(
     segments.push({
       airline: f.airline,
       num: displayFlightNumber(f.number, f.airline),
-      date: { day: f.date!.day, month: f.date!.month, raw: f.date!.raw },
+      date: { day: f.date!.day, month: f.date!.month },
       origin: f.origin!,
       dest: f.dest!,
       dep: f.dep!,

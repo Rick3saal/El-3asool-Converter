@@ -986,6 +986,13 @@ const good = onDate("Mar 15");
 const editedBad = assembleFromSegments(good.segments.map((s) => ({ ...s, date: { day: 31, month: 4 } })));
 assert(editedBad.issues.some((i) => i.text.includes("not a real date")), "A hand-edited impossible date is flagged");
 
+console.log("=== A date edited by hand reaches every output line ===");
+const gdsRow = convert("1 DL 20 J 15MAR JFK LHR SS1 700P 710A", null);
+const moved = assembleFromSegments(gdsRow.segments.map((s) => ({ ...s, date: { ...s.date, day: 18 } })));
+for (const part of [moved.itinerary, moved.outbound, moved.individual]) {
+  assert(part.includes("18MAR") && !part.includes("15MAR"), "Edited GDS date is used, not the pasted one");
+}
+
 console.log("=== Personal details are removed before AI Assist ===");
 const personal = redactPersonalDetails(`Dear Omar Hassan,
 Passenger: John Smith
