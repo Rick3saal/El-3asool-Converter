@@ -16,8 +16,9 @@
     "selftest:extra": "tsx scripts/extratests.ts",
     "selftest:newreq": "tsx scripts/newreqtests.ts",
     "selftest:stylec": "tsx scripts/styleCtests.ts",
+    "selftest:formats": "tsx scripts/formattests.ts",
     "cathaycheck": "tsx scripts/cathaycheck.ts",
-    "check": "npm run typecheck && npm run selftest && npm run selftest:extra && npm run selftest:newreq && npm run cathaycheck && npm run selftest:stylec && npm run build",
+    "check": "npm run typecheck && npm run selftest && npm run selftest:extra && npm run selftest:newreq && npm run cathaycheck && npm run selftest:stylec && npm run selftest:formats && npm run build",
     "deploy:vercel": "npx --yes vercel@latest build --prod && npx --yes vercel@latest deploy --prebuilt --prod"
   },
   "dependencies": {

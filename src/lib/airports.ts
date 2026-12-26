@@ -88,6 +88,9 @@ const DST_NORTH_AMERICA = new Set(
 
 const NO_DST_NORTH_AMERICA = new Set("PHX TUS HNL MEX CUN GDL MTY".split(" "));
 
+/** An airport this tool has data for, as opposed to any three capitals. */
+export const isKnownAirport = (code: string): boolean => code in TZ;
+
 const DST_EUROPE_AND_EGYPT = new Set(
   "CDG ORY NCE LYS MRS TLS BOD NTE LIL FRA MUC BER HAM DUS CGN STR HAJ NUE LEJ AMS BRU ZRH GVA BSL VIE SZG MAD BCN AGP PMI VLC SVQ FCO MXP LIN VCE NAP BGY PSA CTA CPH OSL ARN HEL WAW KRK GDN PRG BUD BEG SOF ZAG LJU ATH SKG HER OTP TIA TGD SKP CAI HUR LXR SSH ALY"
     .split(" ")

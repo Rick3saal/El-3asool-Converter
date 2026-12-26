@@ -1,0 +1,276 @@
+/**
+ * Many ways the same kind of trip gets pasted. A layout must either be read
+ * exactly, or stop with an error so the agent (or AI Assist) steps in.
+ * It must never produce a wrong flight quietly.
+ */
+import { AiError, checkAiKey, extractFlightsWithAI, factsNotInSource, type AiSettings } from "../src/lib/ai";
+import { convertToSabre } from "../src/lib/converter";
+
+/** Layouts that are honestly incomplete, ambiguous, or prose: flagging is the right answer. */
+const MUST_FLAG = new Set(["no-codes", "mixed-one-bad", "ambiguous-date", "missing-time", "amadeus-availability"]);
+
+type Case = [name: string, text: string, want: string[]];
+const CASES: Case[] = [
+["gmail-confirm",`Your trip confirmation
+Flight 1: Delta Air Lines DL 401
+Departs: New York (JFK) Tuesday, March 16, 2027 at 7:30 PM
+Arrives: London (LHR) Wednesday, March 17, 2027 at 7:40 AM
+Cabin: Delta One (J)
+Aircraft: Airbus A330-900neo
+Flight 2: Delta Air Lines DL 402
+Departs: London (LHR) Tuesday, March 23, 2027 at 9:45 AM
+Arrives: New York (JFK) Tuesday, March 23, 2027 at 1:05 PM
+Cabin: Delta One (J)
+Aircraft: Airbus A330-900neo`,["DL401 JFK-LHR 16/3 1930-0740","DL402 LHR-JFK 23/3 945-1305"]],
+["amadeus",` 1  BA 117 J 16MAR 2 LHRJFK HK1  0825 1125  16MAR  E  BA/ABC123
+ 2  BA 178 J 23MAR 2 JFKLHR HK1  0755 1945  23MAR  E  BA/ABC123`,["BA117 LHR-JFK 16/3 825-1125","BA178 JFK-LHR 23/3 755-1945"]],
+["galileo",` 1. LH  400 C  16MAR FRAJFK HS1  1055A  130P O        TU
+ 2. LH  401 C  23MAR JFKFRA HS1   355P #530A O        TU`,["LH400 FRA-JFK 16/3 1055-1330","LH401 JFK-FRA 23/3 1555-0530"]],
+["worldspan",`1 AF 007 J 16MAR TU JFKCDG HK1 1900 0820+1
+2 AF 006 J 23MAR TU CDGJFK HK1 1330 1555`,["AF7 JFK-CDG 16/3 1900-0820","AF6 CDG-JFK 23/3 1330-1555"]],
+["iso-csv",`airline,flight,from,to,depart,arrive,cabin
+EK,202,JFK,DXB,2027-03-16 23:00,2027-03-17 19:55,Business
+EK,201,DXB,JFK,2027-03-23 08:30,2027-03-23 14:25,Business`,["EK202 JFK-DXB 16/3 2300-1955","EK201 DXB-JFK 23/3 830-1425"]],
+["table-pipes",`| Flight | Date | From | To | Dep | Arr | Class |
+|---|---|---|---|---|---|---|
+| QR 702 | 16 Mar 2027 | JFK | DOH | 21:15 | 17:10 +1 | Business |
+| QR 701 | 23 Mar 2027 | DOH | JFK | 08:05 | 14:40 | Business |`,["QR702 JFK-DOH 16/3 2115-1710","QR701 DOH-JFK 23/3 805-1440"]],
+["tabs",`TK 1\t16/03/2027\tIST\tJFK\t08:20\t12:05\tBusiness
+TK 2\t23/03/2027\tJFK\tIST\t13:30\t06:20+1\tBusiness`,["TK1 IST-JFK 16/3 820-1205","TK2 JFK-IST 23/3 1330-0620"]],
+["whatsapp",`Hi need price for
+MS985 16 Mar CAI-JFK 10:00-14:35 business
+MS986 23 Mar JFK-CAI 18:30-11:20+1 business`,["MS985 CAI-JFK 16/3 1000-1435","MS986 JFK-CAI 23/3 1830-1120"]],
+["arrow",`16 March 2027
+SV 21 JED → JFK 10:55 → 16:30 (Business)
+23 March 2027
+SV 20 JFK → JED 18:45 → 13:45+1 (Business)`,["SV21 JED-JFK 16/3 1055-1630","SV20 JFK-JED 23/3 1845-1345"]],
+["google-flights",`Departure · Tue, Mar 16
+6:30 PM
+John F. Kennedy International Airport (JFK)
+Travel time: 7 hr 10 min
+Overnight
+6:40 AM+1
+Heathrow Airport (LHR)
+Virgin Atlantic · Upper Class · Airbus A350 · VS 4`,["VS4 JFK-LHR 16/3 1830-0640"]],
+["us-numeric",`AA 100  03/16/2027  JFK-LHR  6:15 PM - 6:25 AM +1  Business
+AA 101  03/23/2027  LHR-JFK  10:30 AM - 1:35 PM  Business`,["AA100 JFK-LHR 16/3 1815-0625","AA101 LHR-JFK 23/3 1030-1335"]],
+["arabic",`رحلة مصر للطيران MS 985
+التاريخ: 16 مارس 2027
+من القاهرة (CAI) 10:00
+إلى نيويورك (JFK) 14:35
+درجة رجال الأعمال`,["MS985 CAI-JFK 16/3 1000-1435"]],
+["french",`Vol AF 7 - mardi 16 mars 2027
+Départ : New York (JFK) 19h00
+Arrivée : Paris (CDG) 08h20 (+1)
+Classe : Affaires`,["AF7 JFK-CDG 16/3 1900-0820"]],
+["german",`Flug LH 401 am 23. März 2027
+Abflug: New York (JFK) 15:55 Uhr
+Ankunft: Frankfurt (FRA) 05:30 Uhr +1
+Business Class`,["LH401 JFK-FRA 23/3 1555-0530"]],
+["cities-only",`Singapore Airlines SQ 24
+Tue 16 Mar 2027
+New York JFK 21:30
+Singapore SIN 05:10 (+2)
+Business Class, Airbus A350-900`,["SQ24 JFK-SIN 16/3 2130-0510"]],
+["no-codes",`Emirates EK202, Tuesday March 16 2027
+New York 11:00 PM to Dubai 7:55 PM next day
+Business class`,["EK202 JFK-DXB 16/3 2300-1955"]],
+["json",`[{"carrier":"KL","number":"642","from":"JFK","to":"AMS","dep":"2027-03-16T18:25","arr":"2027-03-17T06:40","cabin":"business"}]`,["KL642 JFK-AMS 16/3 1825-0640"]],
+["three-leg-connect",`DL 1488 Y 17MAR RDU ATL 3:40P 5:10P
+DL 72 Z 17MAR ATL AMS 6:20P 8:35A+1
+KL 1613 D 18MAR AMS IST 11:50A 5:15P`,["DL1488 RDU-ATL 17/3 1540-1710","DL72 ATL-AMS 17/3 1820-0835","KL1613 AMS-IST 18/3 1150-1715"]],
+["labels-block",`Airline: United
+Flight No: 14
+Date: 16-Mar-2027
+From: EWR 19:00
+To: LHR 07:10 (+1)
+Class: Business`,["UA14 EWR-LHR 16/3 1900-0710"]],
+["compact-gds",`EY 100 J 16MAR AUHJFK 0310 0955 77W
+EY 101 J 23MAR JFKAUH 1410 1115+1 77W`,["EY100 AUH-JFK 16/3 310-0955","EY101 JFK-AUH 23/3 1410-1115"]],
+["mixed-one-bad",`QR 702 16 Mar 2027 JFK-DOH 21:15-17:10+1 Business
+then connecting Doha to Cairo on QR 1301, leaving 7.30pm and landing 9.55pm on the 17th business`,["QR702 JFK-DOH 16/3 2115-1710","QR1301 DOH-CAI 17/3 1930-2155"]],
+["12h-dots",`BA 178, 23 Mar, JFK-LHR, 7.55am - 7.45pm, Club World`,["BA178 JFK-LHR 23/3 755-1945"]],
+["ordinal",`On the 16th of March 2027 fly TK 4 from JFK at 1650 arriving IST 0955 the next day, business`,["TK4 JFK-IST 16/3 1650-0955"]],
+["expedia",`Tue, Mar 16
+JFK - LHR
+American Airlines 104
+6:55 PM - 7:05 AM (arrives Wed, Mar 17)
+7h 10m, Nonstop
+Business (I)
+Boeing 777-300ER`,["AA104 JFK-LHR 16/3 1855-0705"]],
+["apple-cal",`Flight to London (BA 112)
+Tue 16 Mar 2027 18:30 – Wed 17 Mar 2027 06:35
+JFK Terminal 8 – LHR Terminal 5
+Business`,["BA112 JFK-LHR 16/3 1830-0635"]],
+["egyptair-eticket",`FROM/TO FLIGHT CL DATE DEP ARR STATUS
+CAIRO CAI/NEW YORK JFK MS 985 C 16MAR27 1000 1435 OK
+NEW YORK JFK/CAIRO CAI MS 986 C 23MAR27 1830 1120+1 OK`,["MS985 CAI-JFK 16/3 1000-1435","MS986 JFK-CAI 23/3 1830-1120"]],
+["sabre-ia",` 1 AA 100J 16MAR T JFKLHR SS1   615P  625A  17MAR W /DCAA /E
+ 2 AA 101J 23MAR T LHRJFK SS1  1030A  135P /DCAA /E`,["AA100 JFK-LHR 16/3 1815-0625","AA101 LHR-JFK 23/3 1030-1335"]],
+["amadeus-rp",`RP/CAI1A2345/
+1.HASSAN/OMAR MR
+2  MS 777 C 16MAR 2 CAILHR HK1  0915 1310  16MAR  E  MS/XYZABC
+3  MS 778 C 23MAR 2 LHRCAI HK1  1510 2145  23MAR  E  MS/XYZABC`,["MS777 CAI-LHR 16/3 915-1310","MS778 LHR-CAI 23/3 1510-2145"]],
+["amadeus-availability",`1  LH 583 J9 C9 D9 CAIFRA 0310 0635 321
+16MAR`,["LH583 CAI-FRA 16/3 310-0635"]],
+["saudia-mail",`Dear Guest,
+Flight SV0308
+Cairo (CAI) - Jeddah (JED)
+Departure: 16 Mar 2027 13:05
+Arrival: 16 Mar 2027 16:15
+Class: Business`,["SV308 CAI-JED 16/3 1305-1615"]],
+["emirates-mail",`EK 924  Cairo (CAI) to Dubai (DXB)
+Depart Tue 16 Mar 27, 13:10  Arrive Tue 16 Mar 27, 18:35
+Business Class  Boeing 777-300ER
+EK 203  Dubai (DXB) to New York (JFK)
+Depart Wed 17 Mar 27, 02:15  Arrive Wed 17 Mar 27, 08:00
+Business Class  Airbus A380-800`,["EK924 CAI-DXB 16/3 1310-1835","EK203 DXB-JFK 17/3 215-800"]],
+["qatar-chat",`QR1302 CAI DOH 16MAR 1500 2005 J
+QR703 DOH JFK 17MAR 0150 0905 J`,["QR1302 CAI-DOH 16/3 1500-2005","QR703 DOH-JFK 17/3 150-905"]],
+["bullets",`• Tue 16 Mar – LH 583 – Cairo (CAI) 03:10 → Frankfurt (FRA) 06:35 – Business
+• Tue 16 Mar – LH 400 – Frankfurt (FRA) 10:55 → New York (JFK) 13:30 – Business`,["LH583 CAI-FRA 16/3 310-0635","LH400 FRA-JFK 16/3 1055-1330"]],
+["united-mail",`Tue, Mar 16, 2027                Tue, Mar 16, 2027
+05:05 PM                 08:15 PM
+Houston, TX, US (IAH)    Newark, NJ, US (EWR)
+Flight 1 of 1 UA1234 Class: United First (P)`,["UA1234 IAH-EWR 16/3 1705-2015"]],
+["klm-dutch-free",`KL0592 | Cairo CAI 04:25 - Amsterdam AMS 08:20 | 16-03-2027 | Economy
+KL0641 | Amsterdam AMS 13:10 - New York JFK 15:55 | 16-03-2027 | Economy`,["KL592 CAI-AMS 16/3 425-820","KL641 AMS-JFK 16/3 1310-1555"]],
+["html-ish",`<tr><td>AF 503</td><td>CAI</td><td>CDG</td><td>16 Mar</td><td>07:50</td><td>11:55</td><td>Business</td></tr>`,["AF503 CAI-CDG 16/3 750-1155"]],
+["ics",`SUMMARY:Flight BA 154 CAI-LHR
+DTSTART:20270316T083000
+DTEND:20270316T122500
+business`,["BA154 CAI-LHR 16/3 830-1225"]],
+["terse",`tk 695 cai ist 16mar 2:25 5:50 business`,["TK695 CAI-IST 16/3 225-0550"]],
+["routes-first",`CAI-IST TK 695 16 Mar 02:25-05:50
+IST-JFK TK 3 16 Mar 06:45-10:25
+business`,["TK695 CAI-IST 16/3 225-0550","TK3 IST-JFK 16/3 645-1025"]],
+["price-noise",`Option 2: $2,450 pp, 2 bags 23kg
+TK 695 16MAR CAI-IST 0225-0550
+TK 3 16MAR IST-JFK 0645-1025
+Total 18h 30m business, refundable $300`,["TK695 CAI-IST 16/3 225-0550","TK3 IST-JFK 16/3 645-1025"]],
+["spanish",`Vuelo IB 6253, 16 de marzo de 2027
+Salida: Madrid (MAD) 16:15
+Llegada: Nueva York (JFK) 19:05
+Clase: Business`,["IB6253 MAD-JFK 16/3 1615-1905"]],
+["arabic2",`رقم الرحلة: SV 308
+١٦ مارس ٢٠٢٧
+المغادرة القاهرة CAI ١٣:٠٥
+الوصول جدة JED ١٦:١٥
+سياحية`,["SV308 CAI-JED 16/3 1305-1615"]],
+["ambiguous-date",`BA 154 CAI LHR 03/04/2027 08:30 12:25 business`,["__FLAG__"]],
+["two-options",`TK 695 CAI-IST 16MAR 0225-0550 or TK 691 CAI-IST 16MAR 1000-1325 business`,["TK695 CAI-IST 16/3 225-0550","TK691 CAI-IST 16/3 1000-1325"]],
+["layover-lines",`MS 985 | CAI 10:00 → JFK 14:35 | 16 Mar 2027 | Business
+Layover 3h 10m in JFK
+B6 623 | JFK 17:45 → LAX 21:05 | 16 Mar 2027 | Economy`,["MS985 CAI-JFK 16/3 1000-1435","B6623 JFK-LAX 16/3 1745-2105"]],
+["terminal-gate",`LH 401
+JFK Terminal 1 Gate 4
+Mar 23, 3:55 PM
+FRA Terminal 1
+Mar 24, 5:30 AM
+Business`,["LH401 JFK-FRA 23/3 1555-0530"]],
+["boarding",`Boarding pass  VS 4  JFK to LHR
+Date 16MAR  Boarding 17:45  Departs 18:30  Arrives 06:40
+Upper Class  Seat 5A`,["VS4 JFK-LHR 16/3 1830-0640"]],
+["codeshare",`AA 6930 operated by British Airways BA 183
+LHR-JFK 16 Mar 2027 18:20 - 22:20 Business`,["AA6930 LHR-JFK 16/3 1820-2220"]],
+["overnight-text",`WY 408 CAI-MCT 16 Mar 2027 dep 14:30 arr 20:40
+WY 101 MCT-LHR 17 Mar 2027 dep 13:45 arr 18:20
+Business`,["WY408 CAI-MCT 16/3 1430-2040","WY101 MCT-LHR 17/3 1345-1820"]],
+["missing-time",`AF 503 CAI-CDG 16 Mar 07:50 business`,["__FLAG__"]]
+];
+
+let passed = 0;
+let failed = 0;
+function check(name: string, ok: boolean, detail = "") {
+  if (ok) passed++;
+  else {
+    failed++;
+    console.log(`  ✗ ${name} ${detail}`);
+  }
+}
+
+const clock = (min: number) => String(Math.floor(min / 60) * 100 + (min % 60));
+const plain = (s: string) => s.replace(/([ -])0+(\d)/g, "$1$2");
+
+for (const [name, text, want] of CASES) {
+  const out = convertToSabre(text, null, 1);
+  const got = out.segments.map(
+    (s) => `${s.airline}${Number(s.num)} ${s.origin}-${s.dest} ${s.date.day}/${s.date.month} ${clock(s.dep)}-${clock(s.arr)}`
+  );
+  const flagged = !out.hasOutput || out.issues.some((i) => i.level === "error");
+  const exact = got.length === want.length && want.every((w, i) => plain(w) === plain(got[i]));
+  if (MUST_FLAG.has(name)) check(`${name} is flagged`, flagged, JSON.stringify(got));
+  else check(`${name} is read exactly`, exact && !flagged, `\n    got  ${got.join(" | ")}\n    want ${want.join(" | ")}`);
+}
+
+/* ---- the aircraft printed on the row wins over the estimate ---- */
+check("printed aircraft is kept", convertToSabre("1 MS 988 04NOV JFK CAI 500P 810A¥1 789", null, 1).segments[0]?.equip === "789");
+
+/* ---- AI Assist, with simulated replies ---- */
+const settings: AiSettings = {
+  enabled: true, provider: "gemini", apiKey: "test-key", model: "gemini-3.6-flash",
+  baseUrl: "", fallbackModels: "", searchOnline: true,
+};
+const realFetch = globalThis.fetch;
+type Sent = { url: string; headers: Record<string, string>; body: any };
+async function withReplies<T>(replies: Array<{ status?: number; flights?: unknown[]; body?: string }>, run: () => Promise<T>) {
+  const sent: Sent[] = [];
+  globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    sent.push({ url: String(url), headers: (init?.headers ?? {}) as Record<string, string>, body: init?.body ? JSON.parse(String(init.body)) : null });
+    const r = replies[Math.min(sent.length - 1, replies.length - 1)];
+    const body = r.body ?? JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ flights: r.flights ?? [] }) }] } }] });
+    return new Response(body, { status: r.status ?? 200 });
+  }) as typeof fetch;
+  try {
+    return { value: await run().catch((e: unknown) => e), sent };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+const flight = (o: object = {}) => ({
+  airline: "EK", flightNumber: "202", origin: "JFK", destination: "DXB", date: { day: 16, month: 3 },
+  departure: "23:00", arrival: "19:55", arrivalDayOffset: 1, cabin: "BUSINESS", ...o,
+});
+const noSleep = async () => {};
+
+{
+  const { value, sent } = await withReplies([{ flights: [flight()] }], () => extractFlightsWithAI("EK 202", settings, { sleep: noSleep }));
+  check("a complete answer takes one request, without Google Search", Array.isArray(value) && sent.length === 1 && sent[0].body.tools === undefined, String(value));
+  check("the key is in a header, never in the address", !sent[0].url.includes("test-key") && sent[0].headers["x-goog-api-key"] === "test-key");
+}
+{
+  const left: string[] = [];
+  const { value, sent } = await withReplies(
+    [{ flights: [flight(), flight({ flightNumber: null, origin: "DXB", destination: "CAI" })] }, { status: 429 }],
+    () => extractFlightsWithAI("x", settings, { sleep: noSleep, attemptsPerModel: 1, onUnidentified: (l) => left.push(...l) })
+  );
+  check("a missing number triggers one search attempt", sent.length > 1 && Array.isArray(sent[1].body.tools));
+  check("a refused search keeps the first answer", Array.isArray(value) && value.length === 1, String(value));
+  check("the flight left out is reported", left.length === 1 && left[0].includes("DXB → CAI"), left.join());
+}
+{
+  const { value } = await withReplies([{ flights: [flight({ flightNumber: null })] }], () => extractFlightsWithAI("x", settings, { sleep: noSleep }));
+  check("no flight number at all is explained, not invented", value instanceof AiError && /flight number/.test(value.message), String(value));
+}
+{
+  const { sent } = await withReplies([{ flights: [flight()] }], () =>
+    extractFlightsWithAI("", settings, { sleep: noSleep, image: { mimeType: "image/png", data: "AAAA" } }));
+  check("a picture is sent as a picture", sent[0].body.contents[0].parts[0].inline_data?.data === "AAAA");
+}
+{
+  const { value } = await withReplies([{ flights: [flight()] }], () => extractFlightsWithAI("x", settings, { sleep: noSleep }));
+  const flights = value as Parameters<typeof factsNotInSource>[1];
+  check("printed facts are not reported", factsNotInSource("EK202 JFK DXB 16MAR 11:00 PM 7:55pm", flights).length === 0, factsNotInSource("EK202 JFK DXB 16MAR 11:00 PM 7:55pm", flights).join());
+  check("invented facts are reported", /flight number.*arrival time/.test(factsNotInSource("Emirates JFK to DXB leaving 2300", flights).join()));
+}
+for (const [status, body, ok, words] of [
+  [200, "{}", true, /works/], [400, "API key not valid", false, /not accepted/], [401, "{}", false, /wait one minute/],
+  [403, "{}", false, /verified/], [429, "{}", true, /limit/], [500, "{}", false, /500/],
+] as const) {
+  const { value } = await withReplies([{ status, body }], () => checkAiKey(settings));
+  const r = value as { ok: boolean; message: string };
+  check(`key check explains ${status}`, r.ok === ok && words.test(r.message), JSON.stringify(r));
+}
+
+console.log(`==== formats and AI: ${passed} passed, ${failed} failed ====`);
+if (failed) process.exit(1);

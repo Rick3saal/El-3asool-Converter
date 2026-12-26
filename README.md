@@ -70,7 +70,8 @@ npm run preview    # serve the built dist/ locally
 ```
 
 Scripts: `dev`, `build`, `preview`, `typecheck`, `selftest` (53 parser cases),
-`selftest:extra` (156 regression cases), `cathaycheck` (end-to-end CX itinerary),
+`selftest:extra` (156 regression cases), `selftest:formats` (50 pasted layouts plus AI Assist with
+simulated replies), `cathaycheck` (end-to-end CX itinerary),
 `check` (all of the above plus a production build) and `deploy:vercel`.
 
 The test suites run on the parser alone — no browser, no network — so they are safe to run
@@ -87,6 +88,7 @@ src/App.tsx           app state and page layout
 src/components/       top bar, output cards, flight editor, AI and learning panels
 src/lib/parser.ts     deterministic itinerary parser (entry point)
 src/lib/parsing/      its parts: text clean-up, tokens, Sabre/GDS rows, generic reader, directions
+src/lib/parsing/flexible.ts  second reader, used when the usual layouts do not fit
 src/lib/redact.ts     removes personal details before AI Assist
 src/lib/converter.ts  Sabre sell-entry / itinerary formatting
 src/lib/ai.ts         optional browser-side AI assist (Gemini / OpenAI / custom)
@@ -137,19 +139,32 @@ workspace; below that it stacks and scrolls as before.
 Copy `.env.example` to `.env` for local overrides. No other variables exist — AI provider keys are
 typed into the app and stored only in that browser's local storage, never in the deployment.
 
+## Setting up AI Assist
+
+Most itineraries convert without AI. For layouts the converter cannot read, press **AI Assist** and follow
+the three steps shown there:
+
+1. Open [Google AI Studio](https://aistudio.google.com/apikey) and sign in with a Google account.
+2. Copy the key it made for you, or press **Create API key** first.
+3. Paste it and press **Check and turn on**. A brand-new key can need about a minute before it works.
+
+AI Assist then runs by itself whenever a flight cannot be finished. Anything it filled in that your text does
+not print is listed, so compare it with the source. For a screenshot, **Let AI read the picture** sends the
+whole picture, names included. On Google's free plan, what you send may be used to improve Google's products.
+
 ## Online aircraft & cabin lookup (AI Assist, opt-in)
 
 When a segment's equipment still shows `---` because the itinerary states no aircraft — or a bare
 booking-class letter (e.g. `W`) has no confirmed/learned cabin — you can let AI Assist fill both in:
-enable **AI Assist** and the **🌐 Look up missing aircraft & cabins online** toggle. With a Gemini
+enable **AI Assist** and, under **Advanced**, **Look up missing aircraft and cabins**. With a Gemini
 key the app asks the model in ONE call — using **Google Search grounding**, i.e. a real online check
 of the schedule/aircraft for that flight on that date (or of the airline's own published fare chart
 for the class letter) — for the operating type and the cabin. Aircraft is mapped to the Sabre
 equipment code through the same mapper the local parser uses (airline-specific filings are honored,
 e.g. Emirates files the 787-10 as `781`); a found cabin keeps the class letter exactly as printed.
 Both are memorized by self-learning (aircraft via flight memory, class letters via the learned
-cabin table) so the next conversion needs no AI call. Note: search-grounded responses are billed per
-search on your own key; with OpenAI-compatible providers the lookup uses the model's own knowledge
+cabin table) so the next conversion needs no AI call. Note: Google Search needs a paid key and is billed
+per search; a free key answers from the model's own knowledge; with OpenAI-compatible providers the lookup uses the model's own knowledge
 instead (no live search). The lookup makes one attempt per itinerary and never touches segments
 already resolved by the local parser, the confirmed/learned cabin tables, the known-flight tables,
 or learned corrections.
