@@ -929,7 +929,7 @@ export default function App() {
               <img
                 src={image.url}
                 alt="Pasted itinerary screenshot"
-                className="max-h-28 rounded-lg border border-white/10 object-contain"
+                className="max-h-28 max-w-[45%] rounded-lg border border-white/10 object-contain"
               />
               <div className="min-w-0 flex-1 pt-0.5">
                 <p className="truncate text-xs font-semibold text-slate-200">{image.name}</p>
