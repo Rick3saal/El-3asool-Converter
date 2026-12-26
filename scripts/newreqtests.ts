@@ -954,4 +954,21 @@ assert(rBa.individual.includes("0BA043T03MAYLHRCPTGK1"), "BA 043 GK1 matches");
 assert(rBa.individual.includes("0BA056T16MAYJNBLHRGK1"), "BA 056 GK1 matches");
 assert(!rBa.itinerary.includes("OPERATED BY"), "No operated by line for British Airways");
 
+console.log("=== Aircraft guesses are always labelled ===");
+const oneFlight = (name: string, from: string, to: string) =>
+  convert(`Mon, Mar 15\n${name}\nX (${from}) → Y (${to})\nDeparture 7:00 PM · Arrival 7:10 AM\nBusiness (J)`, null);
+for (const [name, from, to, equip] of [
+  ["British Airways 59", "LHR", "CPT", "788"],
+  ["Lufthansa 456", "FRA", "LAX", "748"],
+  ["United Airlines 8123", "YUL", "LAX", "223"],
+]) {
+  const guessed = oneFlight(name, from, to);
+  assert(guessed.segments[0]?.equip === equip, `${name} is estimated as ${equip}`);
+  assert(guessed.issues.filter((i) => i.text.includes("not live-verified")).length === 1, `${name} estimate is labelled once`);
+}
+
+console.log("=== Flight number equal to its line number is not an error ===");
+const deltaOne = oneFlight("Delta 1", "JFK", "LHR");
+assert(deltaOne.segments[0]?.num === "1" && !deltaOne.issues.some((i) => i.level === "error"), "DL 1 on line 1 raises no internal error");
+
 console.log("ALL REQUIREMENTS VERIFIED SUCCESSFULLY!");

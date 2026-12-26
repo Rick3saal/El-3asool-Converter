@@ -364,14 +364,16 @@ export function convertFlights(
         f.date?.month,
         !!f.hasStarFlag
       );
-      if (inferred) equip = inferred;
-      if (fleetPrior && fleetPrior.equip === inferred) {
-        const alternatives = fleetPrior.alternatives.length > 0
+      if (inferred) {
+        // Every guess is labelled, including the fixed route rules that have
+        // no fleet prior (or disagree with it) and so no known alternates.
+        equip = inferred;
+        const alternatives = fleetPrior?.equip === inferred && fleetPrior.alternatives.length > 0
           ? ` (alternates: ${fleetPrior.alternatives.join(", ")})`
           : "";
         issues.push({
           level: "info",
-          text: `aircraft estimate for ${label}${route}: ${fleetPrior.equip}${alternatives}; route/fleet guidance, not live-verified.`,
+          text: `aircraft estimate for ${label}${route}: ${inferred}${alternatives}; route/fleet guidance, not live-verified.`,
         });
       }
     }
