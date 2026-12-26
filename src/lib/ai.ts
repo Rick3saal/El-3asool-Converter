@@ -11,6 +11,7 @@
  */
 import type { Cabin, ConverterResult, RawFlight } from "./types";
 import { timeToMinutes } from "./aiTime";
+import { redactPersonalDetails } from "./redact";
 import { findAircraftTokens, parseExplicitAircraftString } from "./aircraft";
 
 export type AiProvider = "gemini" | "openai" | "custom";
@@ -872,7 +873,7 @@ export async function extractFlightsWithAI(
   opts: AiRunOptions = {}
 ): Promise<RawFlight[]> {
   if (!settings.apiKey) throw new AiError("No API key configured.", { fatal: true });
-  const { content } = await callModelWithRetry(text, settings, opts);
+  const { content } = await callModelWithRetry(redactPersonalDetails(text), settings, opts);
   let json: { flights?: AiFlightJson[] };
   try {
     json = extractJson(content) as { flights?: AiFlightJson[] };

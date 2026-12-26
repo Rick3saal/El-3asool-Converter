@@ -1,4 +1,5 @@
-import { convertFlights, convertToSabre as convert, mergeAiFallback, mergeSourceFlights } from "../src/lib/converter";
+import { redactPersonalDetails } from "../src/lib/redact";
+import { assembleFromSegments, convertFlights, convertToSabre as convert, mergeAiFallback, mergeSourceFlights } from "../src/lib/converter";
 import { shouldAutoRunAi, toRawFlights } from "../src/lib/ai";
 import { saveLearnedClass, clearLearnedClasses } from "../src/lib/cabinClasses";
 import { canSaveItinerary, learnItinerary, learnFlight, findLearnedItinerary, forgetItineraryForText, clearLearned } from "../src/lib/learning";
@@ -970,5 +971,46 @@ for (const [name, from, to, equip] of [
 console.log("=== Flight number equal to its line number is not an error ===");
 const deltaOne = oneFlight("Delta 1", "JFK", "LHR");
 assert(deltaOne.segments[0]?.num === "1" && !deltaOne.issues.some((i) => i.level === "error"), "DL 1 on line 1 raises no internal error");
+
+console.log("=== Impossible dates are rejected, never rolled forward ===");
+const onDate = (date: string) =>
+  convert(`${date}\nDelta 20\nX (JFK) → Y (LHR)\nDeparture 7:00 PM · Arrival 7:10 AM\nBusiness (J)`, null);
+for (const bad of ["Mon, Feb 30", "Mon, Apr 31"]) {
+  const r = onDate(bad);
+  assert(r.segments.length === 0 && r.issues.some((i) => i.level === "error" && i.text.includes("not a real date")), `${bad} is rejected`);
+}
+assert(onDate("Feb 29").segments.length === 1, "Feb 29 is accepted (the year is unknown)");
+const badChain = convert("1 DL 20 J 30FEB JFK LHR SS1 700P 710A\n2 DL 21 J 01MAR LHR JFK SS1 200P 500P", null);
+assert(badChain.segments.length === 1 && badChain.segments[0]?.num === "21", "Only the flight with the impossible date is dropped");
+const good = onDate("Mar 15");
+const editedBad = assembleFromSegments(good.segments.map((s) => ({ ...s, date: { day: 31, month: 4 } })));
+assert(editedBad.issues.some((i) => i.text.includes("not a real date")), "A hand-edited impossible date is flagged");
+
+console.log("=== Personal details are removed before AI Assist ===");
+const personal = redactPersonalDetails(`Dear Omar Hassan,
+Passenger: John Smith
+Traveler 2: Sara O'Neil  Seat 4A
+Passengers
+1. Maria Garcia Lopez
+2. Ahmed Ali
+Booking reference: K7XQ2P
+Confirmation code: QWERTY
+E-ticket 001-2345678901
+Date of birth: 12 Mar 1985
+Passport no: A1234567
+Email john.smith@example.com, phone +20 100 123 4567
+AAdvantage number: 8XK2M94
+1.1SMITH/JOHN MR
+Mr Khaled Mostafa flight AA 100
+MS 986 10NOV JFK CAI 700P 1205P+1`);
+for (const secret of ["Omar", "Hassan", "John", "Smith", "SMITH", "Sara", "Neil", "Maria", "Garcia", "Ahmed", "K7XQ2P", "QWERTY", "2345678901", "1985", "A1234567", "example.com", "4567", "8XK2M94", "Khaled", "Mostafa"]) {
+  assert(!personal.includes(secret), `${secret} is not sent`);
+}
+for (const kept of ["Seat 4A", "flight AA 100", "MS 986 10NOV JFK CAI 700P 1205P+1"]) {
+  assert(personal.includes(kept), `"${kept}" survives`);
+}
+for (const line of ["1 BA 641 J 28FEB ATH LHR 755A 1010A+1 1025 1145 320", "Name: Delta Air Lines", "Adult: Economy", "Passengers: 2", "Booking UNITED 100", "JFK/LHR BUSINESS/ECONOMY", "MR 100"]) {
+  assert(redactPersonalDetails(line) === line, `"${line}" is left alone`);
+}
 
 console.log("ALL REQUIREMENTS VERIFIED SUCCESSFULLY!");

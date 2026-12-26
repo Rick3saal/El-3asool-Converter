@@ -10,6 +10,12 @@ import type { ParsedDate, RawFlight } from "./types";
 
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
+/** false for dates no calendar has (30FEB, 31APR); 29FEB is allowed, the year is unknown */
+export function isRealDate(d: ParsedDate): boolean {
+  const last = d.month === 2 ? 29 : MONTH_DAYS[d.month - 1];
+  return last !== undefined && d.day >= 1 && d.day <= last;
+}
+
 /** day-of-year index (1..365) on the shared calendar model */
 export function doy(d: ParsedDate): number {
   let s = 0;

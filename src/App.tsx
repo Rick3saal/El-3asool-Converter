@@ -1551,7 +1551,9 @@ export default function App() {
                   <p className="mt-1 max-w-xl text-[11.5px] leading-relaxed text-amber-200/70">
                     Let an AI model read itineraries in layouts the local parser has never seen. Your key is stored
                     only in this browser and calls go straight to the provider. When on, AI runs automatically only
-                    when the local parser can’t build a complete result; you can also trigger it any time.
+                    when the local parser can’t build a complete result; you can also trigger it any time. Passenger
+                    names, contacts, booking references and ticket numbers it recognises are removed before sending;
+                    a name with no label or title may still get through.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">

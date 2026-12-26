@@ -161,6 +161,8 @@ across the fallback models before reporting itself temporarily unavailable.
 - **OCR** runs in the browser; Tesseract's worker/WASM/language files load from the jsDelivr CDN on
   first use, so the visitor needs internet access at that moment. Text is never sent anywhere.
 - **AI Assist** calls the selected provider directly from the browser; keys live in local storage.
+  `src/lib/redact.ts` removes recognised passenger names, contacts, booking references and ticket
+  numbers first. It is best-effort: a name printed with no label or title can still get through.
 - **Self-learning rules and learned itineraries** are stored in local storage, scoped per domain.
 
 ## Moving to a different domain
