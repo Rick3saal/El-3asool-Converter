@@ -24,6 +24,7 @@
  * Journey-specific fields (date, departure time, arrival time) are adapted
  * to each trip instance.
  */
+import { estimateElapsed } from "./airports";
 import type { Cabin, Direction, RawFlight, Segment } from "./types";
 
 export interface FlightCorrection {
@@ -35,6 +36,9 @@ export interface FlightCorrection {
   numOverride: string;
   equip: string;
   elapsed: number;
+  /** the clock times `elapsed` belongs to (absent in older records) */
+  dep?: number;
+  arr?: number;
   cabin: Cabin;
   bookingClass: string;
   /** true when this record came from an AI read rather than a human edit */
@@ -282,6 +286,8 @@ export function learnFlight(seg: Segment, opts: LearnFlightOptions = {}): void {
     numOverride: seg.num,
     equip: seg.equip,
     elapsed: Math.round(seg.elapsed),
+    dep: seg.dep,
+    arr: seg.arr,
     // An AI-derived cabin/class is kept for display only and never clobbers a
     // value a human taught earlier.
     cabin: fromAi ? prev?.cabin ?? seg.cabin : seg.cabin,
@@ -561,6 +567,23 @@ export function lookupLearnedAircraft(equipRaw: string | undefined): string | un
 }
 
 /**
+ * A remembered duration belongs to the clock times it was learned with: the
+ * same flight number at other times has another duration. Where both time zones
+ * are known the clocks give the answer, so only a human's own edit outranks it.
+ */
+export function durationStillApplies(
+  memory: { elapsed?: number; dep?: number; arr?: number },
+  flight: { origin?: string; dest?: string; dep?: number; arr?: number; date?: { day: number; month: number } },
+  byHuman: boolean
+): boolean {
+  if (typeof memory.elapsed !== "number") return false;
+  if (!flight.origin || !flight.dest || flight.dep === undefined || flight.arr === undefined) return false;
+  const computable = estimateElapsed(flight.origin, flight.dest, flight.dep, flight.arr, flight.date).confident;
+  if (memory.dep === undefined || memory.arr === undefined) return !computable;
+  return memory.dep === flight.dep && memory.arr === flight.arr && (byHuman || !computable);
+}
+
+/**
  * Apply learned flight corrections to parsed segments. Returns a NEW array;
  * never mutates the input. Journey fields (date, times) are untouched.
  */
@@ -587,7 +610,7 @@ export function applyLearned(segments: Segment[]): Segment[] {
       num: corr.numOverride || s.num,
       // User's explicitly edited flight correction takes priority if set; never overwrite with "---"
       equip: !aiBlocked("equip") && corr.equip && corr.equip !== "---" ? corr.equip : s.equip,
-      elapsed: !aiBlocked("elapsed") && typeof corr.elapsed === "number" ? corr.elapsed : s.elapsed,
+      elapsed: !aiBlocked("elapsed") && durationStillApplies(corr, s, !fromAi) ? corr.elapsed : s.elapsed,
       // Cabin / booking class: a class letter printed in the source ALWAYS wins,
       // and an AI-derived record never supplies them at all.
       cabin: !stated.cabin && !fromAi && corr.cabin ? corr.cabin : s.cabin,

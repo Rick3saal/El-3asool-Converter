@@ -5,7 +5,8 @@
  */
 import { AiError, checkAiKey, extractFlightsWithAI, factsNotInSource, type AiSettings } from "../src/lib/ai";
 import { aiDisagreements, convertFlights, convertToSabre, mergeAiFallback } from "../src/lib/converter";
-import { clearLearned, learnFlightKnowledge } from "../src/lib/learning";
+import { tzOffsetMinutes } from "../src/lib/airports";
+import { clearLearned, learnFlight, learnFlightKnowledge } from "../src/lib/learning";
 
 /** Layouts that are honestly incomplete, ambiguous, or prose: flagging is the right answer. */
 const MUST_FLAG = new Set(["no-codes", "mixed-one-bad", "ambiguous-date", "missing-time", "amadeus-availability"]);
@@ -291,6 +292,39 @@ After that a JetBlue flight from New York to Boston the same evening, 6:05pm to 
   const wrongFlights = wrong.value as Parameters<typeof mergeAiFallback>[1];
   check("a complete printed row still beats the AI", mergeAiFallback(row, wrongFlights)[0].arr === 745);
   check("and the disagreement is reported", /BA 154: arrival time/.test(aiDisagreements(row, wrongFlights).join()));
+}
+check("a flight time printed on the row is used", convertToSabre("1 BA 085 04NOV LHR EWR 1040A 150P 777 8.10", null, 1).segments[0]?.elapsed === 490);
+
+/* ---- clock changes follow the real calendar (checked against the system time zones) ---- */
+{
+  const zones: Record<string, string> = {
+    JFK: "America/New_York", LAX: "America/Los_Angeles", PHX: "America/Phoenix", LHR: "Europe/London", CDG: "Europe/Paris",
+    ATH: "Europe/Athens", CAI: "Africa/Cairo", DXB: "Asia/Dubai", SYD: "Australia/Sydney", BNE: "Australia/Brisbane", AKL: "Pacific/Auckland",
+  };
+  const wrong: string[] = [];
+  for (const [code, timeZone] of Object.entries(zones)) {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+    for (const year of [2027, 2028]) {
+      for (let d = 0; d < 365; d++) {
+        // about midday local time, well clear of the 2 a.m. switch
+        const noon = new Date(Date.UTC(year, 0, 1 + d, ["SYD", "BNE", "AKL"].includes(code) ? 1 : 12));
+        const p = Object.fromEntries(parts.formatToParts(noon).map((x) => [x.type, Number(x.value)]));
+        const real = (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - noon.getTime()) / 60_000;
+        const day = { year: p.year, month: p.month, day: p.day };
+        if (tzOffsetMinutes(code, day) !== real) wrong.push(`${code} ${day.day}/${day.month}/${year}`);
+      }
+    }
+  }
+  check("time zones match the real clocks on every day", wrong.length === 0, `${wrong.length}: ${wrong.slice(0, 12).join(", ")}`);
+}
+/* ---- a remembered duration belongs to its own times ---- */
+{
+  clearLearned();
+  const at = (times: string) => convertToSabre(`1 MS 985 28MAR CAI JFK ${times}`, null, 1).segments[0];
+  learnFlight({ ...at("1000A 400P"), elapsed: 720 });
+  check("a human's duration is kept for the same times", at("1000A 400P").elapsed === 720, String(at("1000A 400P").elapsed));
+  check("other times get their own duration", at("930A 250P").elapsed === 680, String(at("930A 250P").elapsed));
+  clearLearned();
 }
 {
   const { value, sent } = await withReplies([{ status: 503 }, { flights: [flight()] }], () => extractFlightsWithAI("x", settings, { sleep: noSleep }));

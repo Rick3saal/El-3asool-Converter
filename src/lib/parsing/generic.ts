@@ -5,7 +5,7 @@ import { cityToCode, inferLocalArrivalDayOffset } from "../airports";
 import { lookupCabinForClass } from "../cabinClasses";
 import { dateGapDays } from "../dates";
 import { lookupKnownFlight } from "../knownFlights";
-import { lookupFlightKnowledge } from "../learning";
+import { durationStillApplies, lookupFlightKnowledge } from "../learning";
 import { Cabin, Issue, ParsedDate } from "../types";
 import { repairConnectedAirportOcr } from "./airportRepair";
 import { type Tok, type TokKind, tokenize } from "./tokens";
@@ -657,7 +657,7 @@ export function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
       // Compare times in local airport time, not as if both clocks were UTC.
       // A westbound PVG→SEA flight can leave at 5:25 PM and land at 12:05 PM
       // on the SAME local date even though the arrival clock is earlier.
-      w.arrDay = inferLocalArrivalDayOffset(w.origin, w.dest, w.dep, w.arr, w.date.month);
+      w.arrDay = inferLocalArrivalDayOffset(w.origin, w.dest, w.dep, w.arr, w.date);
     } else if (!w.arrDayFromDate && w.dep !== undefined && w.arr !== undefined && w.arr < w.dep) {
       w.arrDay = 1;
     }
@@ -766,7 +766,7 @@ export function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
       // layover time as flight elapsed time.
     } else {
       const k = lookupFlightKnowledge(w.airline, w.number);
-      if (k?.elapsed !== undefined) {
+      if (k?.elapsed !== undefined && durationStillApplies(k, w, false)) {
         w.elapsed = k.elapsed;
         w.elapsedExplicit = true;
       }
