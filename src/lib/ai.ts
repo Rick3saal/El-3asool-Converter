@@ -217,6 +217,12 @@ export interface AiRunOptions {
   image?: AiImage;
   /** flights the model saw but could not fully identify */
   onUnidentified?: (labels: string[]) => void;
+  /** ask this model first: it answered last time */
+  startModel?: string;
+  /** told which model gave the flights */
+  onWorked?: (model: string) => void;
+  /** true once nobody waits for the answer: no further model is asked */
+  cancelled?: () => boolean;
   /** injectable sleep (tests) */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -751,7 +757,8 @@ export async function callModelWithRetry(
 ): Promise<{ content: string; model: string }> {
   const baseDelay = opts.baseDelayMs ?? 700;
   const sleep = opts.sleep ?? defaultSleep;
-  const models = modelChain(settings);
+  const chain = modelChain(settings);
+  const models = opts.startModel ? [opts.startModel, ...chain.filter((m) => m !== opts.startModel)] : chain;
   // One busy model must not use up the time: go round the others, then start again.
   const attemptsPerModel = Math.max(1, opts.attemptsPerModel ?? (models.length > 1 ? 1 : 3));
   let roundsLeft = opts.attemptsPerModel === undefined && models.length > 1 ? 2 : 0;
@@ -774,6 +781,7 @@ export async function callModelWithRetry(
         opts.onAttempt?.({ model: models[0], attempt: 1, willRetryInMs: wait, message: "All AI models are busy — trying again…" });
         await retrySleep(wait, sleep, controller.signal);
       }
+      if (opts.cancelled?.()) throw new AiError("AI reading was stopped.", { transient: false });
       const model = models[modelIndex++];
       if (attemptedModels.has(model)) continue;
       attemptedModels.add(model);
@@ -932,8 +940,10 @@ export async function extractFlightsWithAI(
 ): Promise<RawFlight[]> {
   if (!settings.apiKey) throw new AiError("No API key configured.", { fatal: true });
   const prompt = opts.image ? "Read every flight in this picture." : redactPersonalDetails(text);
+  let worked = "";
   const read = async (search: boolean) => {
-    const { content } = await callModelWithRetry(prompt, settings, { ...opts, search });
+    const { content, model } = await callModelWithRetry(prompt, settings, { ...opts, search });
+    if (!search) worked = model;
     try {
       return extractJson(content) as { flights?: AiFlightJson[] };
     } catch {
@@ -966,6 +976,7 @@ export async function extractFlightsWithAI(
         : "The AI did not find any flights in that text."
     );
   }
+  opts.onWorked?.(worked);
   return flights;
 }
 

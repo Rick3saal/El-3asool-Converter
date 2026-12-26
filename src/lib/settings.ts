@@ -21,6 +21,37 @@ export function saveAiSettings(s: AiSettings): void {
   }
 }
 
+/* ---- the model that answered last, so a busy one is not asked first again ---- */
+const MODEL_LS_KEY = "el3asool.ai.lastModel.v1";
+/** After this long the chosen model gets another chance to go first. */
+const MODEL_TTL_MS = 6 * 60 * 60 * 1000;
+
+interface LastModel { provider: string; chosen: string; model: string; since: number }
+
+function readLastModel(s: AiSettings, now: number): LastModel | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(MODEL_LS_KEY) ?? "null") as LastModel | null;
+    const fresh = !!v && now >= v.since && now - v.since < MODEL_TTL_MS;
+    return fresh && v.provider === s.provider && v.chosen === s.model && typeof v.model === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function lastWorkingModel(s: AiSettings, now = Date.now()): string | undefined {
+  return readLastModel(s, now)?.model;
+}
+
+export function rememberWorkingModel(s: AiSettings, model: string, now = Date.now()): void {
+  if (readLastModel(s, now)?.model === model) return; // keep the original time, or the chosen model never returns
+  try {
+    if (model === s.model) localStorage.removeItem(MODEL_LS_KEY);
+    else localStorage.setItem(MODEL_LS_KEY, JSON.stringify({ provider: s.provider, chosen: s.model, model, since: now }));
+  } catch {
+    /* ignore */
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* workspace preferences (layout, text size, wrapping)                 */
 /*                                                                     */

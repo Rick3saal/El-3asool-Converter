@@ -37,8 +37,10 @@ import {
   type OutTab,
   type PaneTab,
   type ViewPrefs,
+  lastWorkingModel,
   loadAiSettings,
   loadViewPrefs,
+  rememberWorkingModel,
   saveAiSettings,
   saveViewPrefs,
 } from "./lib/settings";
@@ -120,6 +122,12 @@ export default function App() {
   const imageFileRef = useRef<File | null>(null);
   const copyTimer = useRef<number | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  /** Saved rules changed: earlier conversions may no longer be right. */
+  const rulesChanged = useCallback(() => {
+    cacheRef.current.clear();
+    setLearnedVersion((v) => v + 1);
+  }, []);
 
   /* ---------- conversion (300ms debounce, cached) ---------- */
   const convert = useCallback((raw: string, cabin: Cabin | null): ConverterResult => {
@@ -283,7 +291,7 @@ export default function App() {
               saveLearnedClass(c.airline, c.letter, c.cabin);
             }
           }
-          setLearnedVersion((v) => v + 1);
+          rulesChanged();
         }
       } catch (e) {
         if (!cancelled) setAiNote(`Online lookup failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -339,12 +347,12 @@ export default function App() {
           if (patch.equip && seg.equipRaw && patch.equip !== result?.segments[idx]?.equip) {
             learnAircraft(seg.equipRaw, seg.equip);
           }
-          setLearnedVersion((v) => v + 1);
+          rulesChanged();
         }
         return next;
       });
     },
-    [learningOn, result]
+    [learningOn, result, rulesChanged]
   );
 
   const resetEdits = useCallback(() => {
@@ -361,26 +369,10 @@ export default function App() {
     [learnedVersion, result]
   );
 
-  const handleForgetItinerary = useCallback((id: string) => {
-    forgetItinerary(id);
-    setLearnedVersion((v) => v + 1);
-  }, []);
-
-  const handleForgetFlight = useCallback(
-    (key: string) => {
-      forgetFlight(key);
-      setLearnedVersion((v) => v + 1);
-    },
-    []
-  );
-  const handleForgetAircraft = useCallback((phrase: string) => {
-    forgetAircraft(phrase);
-    setLearnedVersion((v) => v + 1);
-  }, []);
-  const handleClearLearned = useCallback(() => {
-    clearLearned();
-    setLearnedVersion((v) => v + 1);
-  }, []);
+  const handleForgetItinerary = useCallback((id: string) => { forgetItinerary(id); rulesChanged(); }, [rulesChanged]);
+  const handleForgetFlight = useCallback((key: string) => { forgetFlight(key); rulesChanged(); }, [rulesChanged]);
+  const handleForgetAircraft = useCallback((phrase: string) => { forgetAircraft(phrase); rulesChanged(); }, [rulesChanged]);
+  const handleClearLearned = useCallback(() => { clearLearned(); rulesChanged(); }, [rulesChanged]);
   const toggleLearning = useCallback((on: boolean) => {
     setLearningOn(on);
     setLearningEnabled(on);
@@ -415,6 +407,9 @@ export default function App() {
         // retried with exponential backoff and then across the fallback models.
         // The user sees a calm "busy / retrying" note instead of a raw error.
         const extractedFlights = await extractFlightsWithAI(rawText, ai, {
+          startModel: lastWorkingModel(ai),
+          onWorked: (model) => rememberWorkingModel(ai, model),
+          cancelled: outdated,
           onAttempt: (info) => {
             if (!outdated()) setAiRetry(info.message);
           },
@@ -459,13 +454,17 @@ export default function App() {
 
         // Facts the AI added itself are not remembered: they may be wrong.
         if (learningOn && !picture && added.length === 0 && unidentified.length === 0 && disagreements.length === 0) {
-          learnItinerary(rawText, flights);
+          const saved = learnItinerary(rawText, flights) !== null;
           // AI-read flights: remember routing/aircraft, but never let a model's
           // cabin/booking-class guess override a future pasted itinerary.
           out.segments.forEach((seg) => learnFlight(seg, { source: "ai" }));
-          setLearnedVersion((v) => v + 1);
+          rulesChanged();
           setAiNote(
-            `🧠 AI read ${flights.length} flight${flights.length > 1 ? "s" : ""} and saved to memory. The same itinerary will convert without AI next time.`
+            `🧠 AI read ${flights.length} flight${flights.length > 1 ? "s" : ""}${
+              saved
+                ? " and saved the trip. The same itinerary will convert without AI next time."
+                : ". The flights were remembered, but not the whole trip, because its aircraft is not stated."
+            }`
           );
         } else {
           setAiNote(`AI read ${flights.length} flight${flights.length > 1 ? "s" : ""}. Review the output below.`);
@@ -494,17 +493,21 @@ export default function App() {
         if (!outdated()) setAiBusy(false);
       }
     },
-    [ai, fallbackCabin, learningOn]
+    [ai, fallbackCabin, learningOn, rulesChanged]
   );
 
-  /* New text: whatever the AI is still reading belongs to the previous trip. */
-  useEffect(() => {
+  const stopAi = useCallback(() => {
     aiRunRef.current++;
     setAiBusy(false);
     setAiRetry("");
     setAiNote("");
     setAiError("");
-  }, [text]);
+  }, []);
+  /* New text: whatever the AI is still reading belongs to the previous trip. */
+  useEffect(() => {
+    stopAi();
+    if (!text.trim()) aiAutoRef.current = ""; // pasting the same trip again may ask the AI again
+  }, [text, stopAi]);
 
   /* Auto-run AI when it is enabled and the local parser could not build a
    * complete result (missing fields / skipped flights). Manual button always
@@ -639,9 +642,21 @@ export default function App() {
   }, [handleImageFile]);
 
   /* ---------- copy ---------- */
+  const [askCopy, setAskCopy] = useState<string | null>(null);
+  /** the result the user agreed to copy although it still has an error */
+  const copyAgreedRef = useRef<ConverterResult | null>(null);
+  useEffect(() => setAskCopy(null), [result, aiBusy]);
   const handleCopy = useCallback(
     async (key: string, value: string) => {
-      if (!value) return;
+      if (!value || aiBusy) return;
+      if (result?.issues.some((i) => i.level === "error") && copyAgreedRef.current !== result) {
+        if (askCopy !== key) {
+          setAskCopy(key);
+          return;
+        }
+        copyAgreedRef.current = result;
+        setAskCopy(null);
+      }
       const ok = await copyToClipboard(value);
       if (!ok) {
         setPasteHint("Could not access the clipboard — allow clipboard access and try again.");
@@ -651,11 +666,12 @@ export default function App() {
       if (copyTimer.current) window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopied(null), 1800);
     },
-    []
+    [aiBusy, askCopy, result]
   );
 
   /* ---------- clear ---------- */
   const clearAll = useCallback(() => {
+    stopAi();
     setText("");
     setImage((prev) => {
       if (prev) URL.revokeObjectURL(prev.url);
@@ -672,7 +688,7 @@ export default function App() {
     lastImageRef.current = null;
     cacheRef.current.clear();
     inputRef.current?.focus();
-  }, []);
+  }, [stopAi]);
 
   const showIssues = useMemo(() => {
     if (!liveResult) return [];
@@ -746,6 +762,7 @@ export default function App() {
     onForgetFlight: handleForgetFlight,
     onForgetAircraft: handleForgetAircraft,
     onClearAll: handleClearLearned,
+    onRulesLoaded: rulesChanged,
   };
 
   /* ---- the input toolbar: identical in both layouts ---- */
@@ -1177,17 +1194,17 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => void handleCopy("all", copyAllText)}
-                    disabled={!copyAllText}
+                    disabled={!copyAllText || aiBusy}
                     title="Copy all four sections at once — itinerary, outbound, inbound, individual"
                     className={cn(
                       "rounded-lg border px-2.5 py-1.5 text-[10.5px] font-bold tracking-wide transition",
                       copied === "all"
                         ? "border-emerald-400/45 bg-emerald-400/15 text-emerald-300"
                         : "border-honey/35 bg-honey/[0.08] text-honey hover:border-honey/60 hover:bg-honey/20",
-                      !copyAllText && "cursor-not-allowed opacity-35 hover:border-honey/35 hover:bg-honey/[0.08]"
+                      (!copyAllText || aiBusy) && "cursor-not-allowed opacity-35 hover:border-honey/35 hover:bg-honey/[0.08]"
                     )}
                   >
-                    {copied === "all" ? "Copied ✓" : "⧉ Copy all 4"}
+                    {copied === "all" ? "Copied ✓" : askCopy === "all" ? "Copy anyway?" : "⧉ Copy all 4"}
                   </button>
                 </div>
               </div>
@@ -1217,6 +1234,25 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {aiBusy && (
+              <div role="status" className="mt-2 flex items-center gap-2 rounded-xl border border-honey/25 bg-honey/[0.05] px-4 py-2.5 text-[12px] text-amber-100/90">
+                <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-honey/30 border-t-honey" />
+                <span className="flex-1">AI is still reading. Copy unlocks when it finishes.</span>
+                <button
+                  type="button"
+                  onClick={stopAi}
+                  className="shrink-0 rounded-md border border-honey/40 px-2.5 py-1 text-[11px] font-semibold text-honey transition hover:bg-honey/20"
+                >
+                  Stop AI
+                </button>
+              </div>
+            )}
+            {askCopy && (
+              <p role="alert" className="mt-2 rounded-xl border border-rose-300/30 bg-rose-400/[0.07] px-4 py-2.5 text-[12px] text-rose-100">
+                This trip still has a red warning, so a flight may be missing or wrong. Check it first, or press “Copy anyway?”.
+              </p>
+            )}
 
             {/* ---- online equipment lookup in progress ---- */}
             {enrichBusy && (
@@ -1255,6 +1291,8 @@ export default function App() {
                     text={liveResult.itinerary}
                     emptyText="Paste an itinerary to build the main entry."
                     copied={copied === "itin"}
+                    locked={aiBusy}
+                    asking={askCopy === "itin"}
                     onCopy={() => void handleCopy("itin", liveResult.itinerary)}
                     wrap={view.wrap}
                     onFocus={split && view.tab === "all" ? () => setViewPref("tab", "itinerary") : undefined}
@@ -1278,6 +1316,8 @@ export default function App() {
                         text={liveResult.outbound}
                         emptyText="No outbound flights."
                         copied={copied === "out"}
+                        locked={aiBusy}
+                        asking={askCopy === "out"}
                         onCopy={() => void handleCopy("out", liveResult.outbound)}
                         wrap={view.wrap}
                         onFocus={split && view.tab === "all" ? () => setViewPref("tab", "outbound") : undefined}
@@ -1291,6 +1331,8 @@ export default function App() {
                         text={liveResult.inbound}
                         emptyText="No inbound flights."
                         copied={copied === "in"}
+                        locked={aiBusy}
+                        asking={askCopy === "in"}
                         onCopy={() => void handleCopy("in", liveResult.inbound)}
                         wrap={view.wrap}
                         onFocus={split && view.tab === "all" ? () => setViewPref("tab", "inbound") : undefined}
@@ -1307,6 +1349,8 @@ export default function App() {
                     text={liveResult.individual}
                     emptyText="—"
                     copied={copied === "ind"}
+                    locked={aiBusy}
+                    asking={askCopy === "ind"}
                     onCopy={() => void handleCopy("ind", liveResult.individual.replace(/^\d+- /gm, ""))}
                     wrap={view.wrap}
                     onFocus={split && view.tab === "all" ? () => setViewPref("tab", "individual") : undefined}

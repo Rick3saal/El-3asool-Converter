@@ -187,6 +187,14 @@ export function saveLearnedClass(airline: string, letter: string, cabin: Cabin):
   }
 }
 
+/** Classes from a backup only fill gaps: they carry no date to compare. */
+export function importClasses(entries: [string, Cabin][]): void {
+  const have = getLearnedClasses();
+  for (const [key, cabin] of entries) {
+    if (!have.has(key)) saveLearnedClass(parseClassKey(key).airline, parseClassKey(key).letter, cabin);
+  }
+}
+
 export function removeLearnedClass(airline: string, letter: string): void {
   const key = classKey(airline, letter);
   const map = getLearnedClasses();

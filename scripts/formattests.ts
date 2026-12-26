@@ -6,7 +6,13 @@
 import { AiError, checkAiKey, extractFlightsWithAI, factsNotInSource, type AiSettings } from "../src/lib/ai";
 import { aiDisagreements, convertFlights, convertToSabre, mergeAiFallback } from "../src/lib/converter";
 import { tzOffsetMinutes } from "../src/lib/airports";
-import { clearLearned, learnFlight, learnFlightKnowledge } from "../src/lib/learning";
+import {
+  clearLearned, exportRules, forgetFlight, forgetItinerary, learnAircraft, learnFlight, learnFlightKnowledge, learnItinerary,
+  learnedCount, listLearnedFlights, listLearnedItineraries, lookupFlightKnowledge, flightKey,
+} from "../src/lib/learning";
+import { clearLearnedClasses, getLearnedClasses, saveLearnedClass } from "../src/lib/cabinClasses";
+import { createBackup, restoreBackup } from "../src/lib/rulesBackup";
+import { lastWorkingModel, rememberWorkingModel } from "../src/lib/settings";
 
 /** Layouts that are honestly incomplete, ambiguous, or prose: flagging is the right answer. */
 const MUST_FLAG = new Set(["no-codes", "mixed-one-bad", "ambiguous-date", "missing-time", "amadeus-availability"]);
@@ -346,6 +352,88 @@ for (const [status, body, ok, words] of [
   const { value } = await withReplies([{ status, body }], () => checkAiKey(settings));
   const r = value as { ok: boolean; message: string };
   check(`key check explains ${status}`, r.ok === ok && words.test(r.message), JSON.stringify(r));
+}
+
+/* ---- the model that answered last goes first ---- */
+{
+  const worked: string[] = [];
+  const run = (startModel?: string, cancelled?: () => boolean, replies = [{ flights: [flight()] }] as Parameters<typeof withReplies>[0]) =>
+    withReplies(replies, () => extractFlightsWithAI("x", settings, { sleep: noSleep, startModel, cancelled, onWorked: (m) => worked.push(m) }));
+  await run(undefined, undefined, [{ status: 503 }, { flights: [flight()] }]);
+  const again = await run(worked[0]);
+  check("the model that worked is asked first next time", worked[0] !== settings.model && again.sent.length === 1 && again.sent[0].url.includes(`${worked[0]}:`), worked.join());
+  const fail = await run(worked[0], undefined, [{ status: 503 }, { flights: [flight()] }]);
+  check("if it is busy, the chosen model is next", fail.sent.length === 2 && fail.sent[1].url.includes(`${settings.model}:`));
+  let asked = 0;
+  const stopped = await run(undefined, () => asked++ > 0, [{ status: 503 }]);
+  check("after a stop no other model is asked", stopped.value instanceof AiError && stopped.sent.length === 1, String(stopped.sent.length));
+
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k),
+  };
+  const h = 3_600_000;
+  rememberWorkingModel(settings, "other", 1000);
+  rememberWorkingModel(settings, "other", 1000 + 5 * h);
+  check("it is remembered for six hours, not forever", lastWorkingModel(settings, 1000 + 5 * h) === "other" && lastWorkingModel(settings, 1000 + 7 * h) === undefined);
+  check("choosing another model cancels it", lastWorkingModel({ ...settings, model: "mine" }, 2000) === undefined);
+  delete (globalThis as { localStorage?: unknown }).localStorage;
+}
+/* ---- Forget removes the flights too, unless they are still needed ---- */
+{
+  clearLearned();
+  const trip = (...n: string[]) => n.map((x) => ({ ...convertToSabre(`1 MS ${x} 28MAR CAI JFK 930A 250P`, null, 1).segments[0], number: x, order: 0 })) as unknown as Parameters<typeof learnItinerary>[1];
+  const seg = (x: string) => convertToSabre(`1 MS ${x} 28MAR CAI JFK 930A 250P`, null, 1).segments[0];
+  const a = learnItinerary("first saved trip with enough text", trip("985", "987", "989"));
+  learnItinerary("second saved trip with enough text", trip("987"));
+  for (const n of ["985", "987"]) learnFlight(seg(n), { source: "ai" });
+  learnFlight(seg("989"));
+  check("the test trip is saved", a !== null && listLearnedFlights().length === 3);
+  forgetItinerary(a!.id);
+  const left = listLearnedFlights().map((f) => f.num).sort().join();
+  check("forgetting a trip forgets its flights", lookupFlightKnowledge("MS", "985") === undefined && !left.includes("985"), left);
+  check("a flight of another saved trip stays", !!lookupFlightKnowledge("MS", "987") && left.includes("987"), left);
+  check("a flight corrected by hand stays", !!lookupFlightKnowledge("MS", "989") && left.includes("989"), left);
+  forgetFlight(flightKey("MS", "989", "CAI", "JFK"));
+  check("forgetting that flight removes it completely", !lookupFlightKnowledge("MS", "989") && listLearnedFlights().length === 1);
+}
+/* ---- backup ---- */
+{
+  clearLearned();
+  clearLearnedClasses();
+  const seg = convertToSabre("1 MS 985 28MAR CAI JFK 930A 250P", null, 1).segments[0];
+  learnItinerary("a saved trip with enough text in it", [{ ...seg, number: "985", order: 0 }] as unknown as Parameters<typeof learnItinerary>[1]);
+  learnFlight({ ...seg, cabin: "PREMIUM ECONOMY", bookingClass: "" });
+  learnAircraft("Dreamliner nine", "789");
+  saveLearnedClass("MS", "J", "BUSINESS");
+  const { content, name } = createBackup(new Date(2027, 0, 5));
+  const before = JSON.stringify(exportRules());
+  const count = learnedCount();
+  check("a backup is named after the day", name === "el3asool-rules-2027-01-05.json", name);
+  clearLearned();
+  clearLearnedClasses();
+  const back = restoreBackup(content);
+  check("a backup brings everything back", JSON.stringify(exportRules()) === before && back.added === count && back.skipped === 0 && getLearnedClasses().get("MS:J") === "BUSINESS", JSON.stringify(back));
+  check("loading it twice adds nothing", restoreBackup(content).added === 0 && learnedCount() === count);
+
+  const older = JSON.parse(content);
+  older.flights[0] = { ...older.flights[0], equip: "773", updatedAt: 1 };
+  older.itineraries[0] = { ...older.itineraries[0], id: "another-browser", updatedAt: 1 };
+  restoreBackup(JSON.stringify(older));
+  check("an older backup does not replace newer rules", listLearnedFlights()[0].equip === seg.equip && listLearnedItineraries().length === 1);
+
+  const damaged = JSON.parse(content);
+  damaged.flights = [{ airline: "MS" }, null, { ...damaged.flights[0], num: "777", elapsed: "long" }];
+  damaged.itineraries = [{ ...damaged.itineraries[0], normalizedKey: "x", flights: [null] }];
+  const r = restoreBackup(JSON.stringify(damaged));
+  check("damaged rules are left out", r.skipped === 4 && r.added === 0, JSON.stringify(r));
+  for (const bad of ["", "[]", "{}", "not json", JSON.stringify({ app: "other" })]) {
+    let said = "";
+    try { restoreBackup(bad); } catch (e) { said = (e as Error).message; }
+    check(`another file is refused: ${bad.slice(0, 12) || "empty"}`, /not a rules backup/.test(said) && learnedCount() === count, said);
+  }
+  clearLearned();
+  clearLearnedClasses();
 }
 
 console.log(`==== formats and AI: ${passed} passed, ${failed} failed ====`);
