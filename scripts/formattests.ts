@@ -317,6 +317,13 @@ check("a flight time printed on the row is used", convertToSabre("1 BA 085 04NOV
   }
   check("time zones match the real clocks on every day", wrong.length === 0, `${wrong.length}: ${wrong.slice(0, 12).join(", ")}`);
 }
+/* ---- the AI's own arithmetic does not decide the flight time ---- */
+{
+  const tk = flight({ airline: "TK", flightNumber: "695", origin: "CAI", destination: "IST", date: { day: 14, month: 4 }, departure: "02:25", arrival: "05:50", arrivalDayOffset: 0, durationMinutes: 205 });
+  const { value } = await withReplies([{ flights: [tk] }], () => extractFlightsWithAI("x", settings, { sleep: noSleep }));
+  const seg = convertFlights(value as Parameters<typeof convertFlights>[0], null, [], 1).segments[0];
+  check("a duration the AI got wrong is worked out from the times", seg.elapsed === 145, String(seg.elapsed));
+}
 /* ---- a remembered duration belongs to its own times ---- */
 {
   clearLearned();
