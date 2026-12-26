@@ -50,20 +50,19 @@ export function defaultModelFor(provider: AiProvider): string {
  *  new API keys. */
 export const GEMINI_MODEL_SUGGESTIONS = [
   "gemini-3.6-flash",
-  "gemini-3.7-flash",
   "gemini-3.8-flash",
-  "gemini-3.5-flash",
+  "gemini-helium",
+  "gemini-3.5-flash-lite",
 ];
 
-/** Gemini models that support the Google Search grounding tool. */
+/** Gemini models that support the Google Search grounding tool (paid keys only). */
 const GROUNDING_MODELS = new Set([
+  "gemini-helium",
   "gemini-3.8-flash",
   "gemini-3.7-flash",
   "gemini-3.6-flash",
   "gemini-3.5-flash",
-  "gemini-3.1-flash-lite",
-  "gemini-3-flash",
-  "gemini-2.0-flash",
+  "gemini-3.5-flash-lite",
 ]);
 
 /** Built-in fallback chain used when the configured model is unavailable. */
@@ -74,15 +73,11 @@ export function builtInFallbackModels(provider: AiProvider): string[] {
     // same key; model-not-found responses skip directly to the next candidate.
     return [
       "gemini-3.8-flash",
-      "gemini-3.7-flash",
       "gemini-3.6-flash",
-      "gemini-3.5-flash",
-      "gemini-3.1-flash-lite",
-      "gemini-3-flash",
-      "gemini-2.0-flash",
-      "gemini-2.0-flash-lite",
+      "gemini-3.5-flash-lite",
+      "gemini-helium",
+      "gemini-3.7-flash",
       "gemini-flash-latest",
-      "gemini-1.5-flash",
     ];
   }
   if (provider === "openai") return ["gpt-4o-mini", "gpt-4o"];
@@ -193,20 +188,34 @@ export interface AiAttemptInfo {
   message: string;
 }
 
-export const AI_REQUEST_TIMEOUT_MS = 12_000;
-export const AI_TOTAL_TIMEOUT_MS = 30_000;
+// These models think before they answer; 12 seconds cut long itineraries off.
+export const AI_REQUEST_TIMEOUT_MS = 35_000;
+export const AI_TOTAL_TIMEOUT_MS = 75_000;
+
+/** A screenshot, sent as it is. */
+export interface AiImage {
+  mimeType: string;
+  /** base64, without the data: prefix */
+  data: string;
+}
 
 export interface AiRunOptions {
   /** max attempts per model (default 3) */
   attemptsPerModel?: number;
   /** base backoff delay in ms (default 700) */
   baseDelayMs?: number;
-  /** per HTTP request deadline (default 12 seconds) */
+  /** per HTTP request deadline (default 35 seconds) */
   requestTimeoutMs?: number;
-  /** total extraction deadline across retries/models (default 30 seconds) */
+  /** total extraction deadline across retries/models (default 75 seconds) */
   totalTimeoutMs?: number;
   /** progress/telemetry hook — lets the UI say "retrying…" instead of showing a raw 503 */
   onAttempt?: (info: AiAttemptInfo) => void;
+  /** let Gemini use Google Search; slower, and refused on free keys */
+  search?: boolean;
+  /** read this picture instead of text */
+  image?: AiImage;
+  /** flights the model saw but could not fully identify */
+  onUnidentified?: (labels: string[]) => void;
   /** injectable sleep (tests) */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -510,7 +519,7 @@ async function fetchAiRequest(
     return await fetch(url, { ...init, signal: requestController.signal });
   } catch (error) {
     if (parentSignal.aborted) {
-      throw new AiError("AI Assist exceeded the 30-second time limit; the local conversion is still available.", {
+      throw new AiError("AI Assist exceeded its time limit; the local conversion is still available.", {
         transient: true,
         timedOut: true,
       });
@@ -528,15 +537,21 @@ async function fetchAiRequest(
   }
 }
 
+/** The key travels in a header, so it never ends up in a logged address. */
+const geminiHeaders = (apiKey: string): Record<string, string> => ({
+  "Content-Type": "application/json",
+  "x-goog-api-key": apiKey.trim(),
+});
+
 async function discoverGeminiModels(
   s: AiSettings,
   signal: AbortSignal,
   timeoutMs: number
 ): Promise<string[]> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(s.apiKey)}`;
+  const url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200";
   let res: Response;
   try {
-    res = await fetchAiRequest(url, { method: "GET" }, signal, timeoutMs);
+    res = await fetchAiRequest(url, { method: "GET", headers: geminiHeaders(s.apiKey) }, signal, timeoutMs);
   } catch (error) {
     if (error instanceof AiError) throw error;
     throw new AiError(error instanceof Error ? error.message : "Could not check Gemini models.", {
@@ -572,19 +587,26 @@ async function callGemini(
   s: AiSettings,
   model: string | undefined,
   signal: AbortSignal,
-  timeoutMs: number
+  timeoutMs: number,
+  opts: Pick<AiRunOptions, "search" | "image"> = {}
 ): Promise<string> {
   const useModel = model || s.model || "gemini-3.6-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     useModel
-  )}:generateContent?key=${encodeURIComponent(s.apiKey)}`;
-  let grounded = s.searchOnline && GROUNDING_MODELS.has(useModel);
+  )}:generateContent`;
+  let grounded = !!opts.search && GROUNDING_MODELS.has(useModel);
   const request = (withSearch: boolean) => fetchAiRequest(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: geminiHeaders(s.apiKey),
     body: JSON.stringify({
       system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text }] }],
+      contents: [{
+        role: "user",
+        parts: [
+          ...(opts.image ? [{ inline_data: { mime_type: opts.image.mimeType, data: opts.image.data } }] : []),
+          { text },
+        ],
+      }],
       tools: withSearch ? [{ google_search: {} }] : undefined,
       // Gemini's Search tool and JSON mode are not supported together on
       // several model/API versions. Ask for JSON in the prompt when grounded;
@@ -600,7 +622,7 @@ async function callGemini(
     // If Search grounding is unavailable/quota-limited (or this Gemini API
     // model rejects Search together with JSON mode), keep extraction working
     // with a regular text/JSON request rather than failing outright.
-    if (!res.ok && grounded && (res.status === 400 || res.status === 429)) {
+    if (!res.ok && grounded && [400, 403, 429].includes(res.status)) {
       grounded = false;
       res = await request(false);
     }
@@ -633,7 +655,8 @@ async function callOpenAI(
   s: AiSettings,
   model: string | undefined,
   signal: AbortSignal,
-  timeoutMs: number
+  timeoutMs: number,
+  opts: Pick<AiRunOptions, "search" | "image"> = {}
 ): Promise<string> {
   const base = (s.provider === "custom" && s.baseUrl ? s.baseUrl : "https://api.openai.com/v1").replace(/\/$/, "");
   const useModel = model || s.model || "gpt-4o-mini";
@@ -651,7 +674,15 @@ async function callOpenAI(
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: text },
+          {
+            role: "user",
+            content: opts.image
+              ? [
+                  { type: "text", text },
+                  { type: "image_url", image_url: { url: `data:${opts.image.mimeType};base64,${opts.image.data}` } },
+                ]
+              : text,
+          },
         ],
       }),
     }, signal, timeoutMs);
@@ -744,8 +775,8 @@ export async function callModelWithRetry(
         }
         try {
           const content = settings.provider === "gemini"
-            ? await callGemini(text, settings, model, controller.signal, requestTimeoutMs)
-            : await callOpenAI(text, settings, model, controller.signal, requestTimeoutMs);
+            ? await callGemini(text, settings, model, controller.signal, requestTimeoutMs, opts)
+            : await callOpenAI(text, settings, model, controller.signal, requestTimeoutMs, opts);
           return { content, model };
         } catch (e) {
           if (controller.signal.aborted) {
@@ -866,27 +897,131 @@ export async function callModelWithRetry(
   }
 }
 
-/** Send text to the configured AI provider and return structured flights. */
+/** A flight the model reported without its airline, number or route. */
+function unidentified(json: { flights?: AiFlightJson[] }): string[] {
+  const list = Array.isArray(json.flights) ? json.flights : [];
+  return list
+    .filter((f) => toRawFlights({ flights: [f] }).length === 0)
+    .map((f) => [f.airline, f.flightNumber, f.origin && f.destination ? `${f.origin} → ${f.destination}` : ""].filter(Boolean).join(" "))
+    .map((label) => label || "one flight");
+}
+
+/**
+ * Send an itinerary (text, or a picture in `opts.image`) to the configured
+ * provider and return structured flights.
+ *
+ * The first read never uses Google Search: it is fast, works on free keys and
+ * returns strict JSON. Search is a second try, only for flights whose number
+ * is not printed.
+ */
 export async function extractFlightsWithAI(
   text: string,
   settings: AiSettings,
   opts: AiRunOptions = {}
 ): Promise<RawFlight[]> {
   if (!settings.apiKey) throw new AiError("No API key configured.", { fatal: true });
-  const { content } = await callModelWithRetry(redactPersonalDetails(text), settings, opts);
-  let json: { flights?: AiFlightJson[] };
-  try {
-    json = extractJson(content) as { flights?: AiFlightJson[] };
-  } catch {
-    // A malformed reply is an AI problem, not an itinerary problem, and it must
-    // never produce partial or invented segments.
-    throw new AiError("The AI returned a malformed response — no segments were generated.", {
-      transient: true,
-    });
+  const prompt = opts.image ? "Read every flight in this picture." : redactPersonalDetails(text);
+  const read = async (search: boolean) => {
+    const { content } = await callModelWithRetry(prompt, settings, { ...opts, search });
+    try {
+      return extractJson(content) as { flights?: AiFlightJson[] };
+    } catch {
+      // A malformed reply is an AI problem, not an itinerary problem, and it must
+      // never produce partial or invented segments.
+      throw new AiError("The AI returned a malformed response — no segments were generated.", {
+        transient: true,
+      });
+    }
+  };
+  let json = await read(false);
+  let missing = unidentified(json);
+  if (missing.length > 0 && settings.provider === "gemini" && settings.searchOnline) {
+    try {
+      const second = await read(true);
+      if (unidentified(second).length < missing.length && toRawFlights(second).length >= toRawFlights(json).length) {
+        json = second;
+        missing = unidentified(second);
+      }
+    } catch {
+      /* the first answer still stands */
+    }
   }
   const flights = toRawFlights(json);
-  if (flights.length === 0) throw new AiError("The AI did not find any flights in that text.");
+  if (missing.length > 0) opts.onUnidentified?.(missing);
+  if (flights.length === 0) {
+    throw new AiError(
+      missing.length > 0
+        ? `The AI saw ${missing.join(", ")} but no flight number. Add the flight number to the text and try again.`
+        : "The AI did not find any flights in that text."
+    );
+  }
   return flights;
+}
+
+/**
+ * What the AI filled in that the source does not print. A model can be right
+ * about these, but the agent must know they were not read from the page.
+ */
+export function factsNotInSource(source: string, flights: RawFlight[]): string[] {
+  const text = source.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).toUpperCase();
+  const digits = (n: string) => new RegExp(`(?<![0-9])0*${n}(?![0-9])`);
+  const clock = (min: number) => {
+    const h = Math.floor(min / 60);
+    const m = String(min % 60).padStart(2, "0");
+    const hours = [...new Set([h, h % 12 || 12])];
+    return hours.some((x) => new RegExp(`(?<![0-9])0?${x}[:.H ]?${m}(?![0-9])`).test(text)) ||
+      (m === "00" && hours.some((x) => new RegExp(`(?<![0-9])0?${x} ?[AP]\\.?M`).test(text)));
+  };
+  return flights.flatMap((f) => {
+    const added = [
+      !digits(String(Number(f.number))).test(text) && !new RegExp(`[A-Z]0*${Number(f.number)}(?![0-9])`).test(text) && "flight number",
+      f.origin && !text.includes(f.origin) && `${f.origin}`,
+      f.dest && !text.includes(f.dest) && `${f.dest}`,
+      f.dep !== undefined && !clock(f.dep) && "departure time",
+      f.arr !== undefined && !clock(f.arr) && "arrival time",
+    ].filter(Boolean);
+    return added.length ? [`${f.airline} ${f.number}: ${added.join(", ")}`] : [];
+  });
+}
+
+export interface KeyCheck {
+  ok: boolean;
+  message: string;
+}
+
+/** Ask the provider for its model list: proves the key works, costs nothing, sends no itinerary. */
+export async function checkAiKey(settings: AiSettings): Promise<KeyCheck> {
+  const key = settings.apiKey.trim();
+  if (!key) return { ok: false, message: "Paste your key first." };
+  const gemini = settings.provider === "gemini";
+  const base = (settings.provider === "custom" && settings.baseUrl ? settings.baseUrl : "https://api.openai.com/v1").replace(/\/$/, "");
+  let status: number;
+  let body = "";
+  try {
+    const res = await fetch(
+      gemini ? "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" : `${base}/models`,
+      {
+        headers: gemini ? geminiHeaders(key) : { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(15_000),
+      }
+    );
+    status = res.status;
+    if (!res.ok) body = await safeText(res);
+  } catch {
+    return { ok: false, message: "Could not reach the AI service. Check your internet connection and try again." };
+  }
+  if (status >= 200 && status < 300) return { ok: true, message: "Key works. AI Assist is on." };
+  if (status === 401 || (status === 400 && /api.?key/i.test(body))) {
+    return {
+      ok: false,
+      message: "This key was not accepted. If you just created it, wait one minute and press the button again. Otherwise copy it again and make sure nothing is missing.",
+    };
+  }
+  if (status === 403) {
+    return { ok: false, message: "The key is real but not allowed to use the AI. In Google AI Studio, check that its project is verified, or create a new key." };
+  }
+  if (status === 429) return { ok: true, message: "Key works, but its free limit is used up for now. Try again later." };
+  return { ok: false, message: `The AI service answered with an error (${status}). Try again in a moment.` };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1019,10 +1154,11 @@ async function geminiLookupCall(
   userText: string,
   withGrounding: boolean
 ): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(AI_TOTAL_TIMEOUT_MS),
+    headers: geminiHeaders(apiKey),
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: "user", parts: [{ text: userText }] }],
@@ -1081,8 +1217,8 @@ export async function lookupFlightsOnline(
       content = await geminiLookupCall(model, settings.apiKey, LOOKUP_SYSTEM_PROMPT, `Flights:\n${list}`, grounded);
     } catch (e) {
       const status = (e as { status?: number }).status;
-      if (status === 429 && grounded) {
-        // Quota/billing on the grounded call — retry once WITHOUT Google Search
+      if (grounded && status !== undefined && [400, 403, 429].includes(status)) {
+        // Free keys have no Google Search, or its quota is used up — retry once WITHOUT Google Search
         // grounding (the model's own knowledge still resolves most flights).
         usedFallback = true;
         grounded = false;

@@ -23,6 +23,7 @@
  *     context; each flight block supplies its own origin/destination and times.
  *     A leg's date is inherited from the heading unless the leg states its own.
  */
+import { NOT_A_CLOCK } from "./parsing/tokens";
 import type { Cabin, ParsedDate, RawFlight } from "./types";
 import { airlineFromName, isAirlineCode } from "./airlines";
 import { parseExplicitAircraftString } from "./aircraft";
@@ -183,7 +184,7 @@ function matchTimeRangeLine(s: string): { dep: number; arr: number; depOff: numb
 }
 
 function matchDateLine(s: string): ParsedDate | null {
-  let m = new RegExp(`(?:^|[^a-z0-9])(${MON_NAME})\\.?[\\s,]+(\\d{1,2})(?:st|nd|rd|th)?(?![0-9])`, "i").exec(s);
+  let m = new RegExp(`(?:^|[^a-z0-9])(${MON_NAME})\\.?[\\s,]+(\\d{1,2})(?:st|nd|rd|th)?${NOT_A_CLOCK}`, "i").exec(s);
   if (m) {
     const month = MONTHS[m[1].slice(0, 3).toLowerCase()];
     const day = parseInt(m[2], 10);

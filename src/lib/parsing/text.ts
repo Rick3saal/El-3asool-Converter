@@ -27,6 +27,8 @@ export function preprocessText(raw: string): string {
   // unglue a "to"/"+N" that ran into a clock time ("to9:20 AM+1" -> "to 9:20 AM+1")
   t = t.replace(/\bto(?=\d{1,2}:\d{2})/gi, "to ");
   t = t.replace(/(\d{1,2}:\d{2})\.([AP]M)\b/gi, "$1 $2");
+  // "3:40P" is an afternoon clock, not 3:40 in the morning
+  t = t.replace(/\b(\d{1,2}:\d{2}) ?([AP])(?![A-Za-z.])/g, "$1 $2M");
   return t;
 }
 

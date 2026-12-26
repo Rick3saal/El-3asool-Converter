@@ -10,6 +10,7 @@ import {
   type AiSettings,
   type OnlineLookupItem,
   extractFlightsWithAI,
+  factsNotInSource,
   lookupFlightsOnline,
 } from "./lib/ai";
 import { saveLearnedClass } from "./lib/cabinClasses";
@@ -58,6 +59,15 @@ interface ImageState {
 /* app                                                                 */
 /* ------------------------------------------------------------------ */
 
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(new Error("Could not read the picture."));
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function App() {
   const [text, setText] = useState("");
   const [image, setImage] = useState<ImageState | null>(null);
@@ -105,6 +115,7 @@ export default function App() {
 
   const cacheRef = useRef(new Map<string, ConverterResult>());
   const lastImageRef = useRef<{ key: string; ocrText: string } | null>(null);
+  const imageFileRef = useRef<File | null>(null);
   const copyTimer = useRef<number | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -383,23 +394,25 @@ export default function App() {
   }, []);
 
   const runAi = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, picture?: File) => {
       if (!ai.apiKey) {
-        setAiError("Add your API key in the AI Assist panel first.");
         setAiOpen(true);
         return;
       }
-      if (!rawText.trim()) return;
+      if (!rawText.trim() && !picture) return;
       setAiBusy(true);
       setAiError("");
       setAiNote("");
       setAiRetry("");
+      const unidentified: string[] = [];
       try {
         // Transient provider failures (503 UNAVAILABLE, 429, network drops) are
         // retried with exponential backoff and then across the fallback models.
         // The user sees a calm "busy / retrying" note instead of a raw error.
         const extractedFlights = await extractFlightsWithAI(rawText, ai, {
           onAttempt: (info) => setAiRetry(info.message),
+          onUnidentified: (labels) => unidentified.push(...labels),
+          image: picture ? { mimeType: picture.type || "image/png", data: await fileToBase64(picture) } : undefined,
         });
         setAiRetry("");
         // AI is useful for unfamiliar layouts and missing fields, but the local
@@ -407,28 +420,40 @@ export default function App() {
         // prevents journey-summary clocks (e.g. Swiss 5:30 PM) replacing a
         // leg's printed arrival (AI 2409 8:50 AM).
         const knownRoutes = correctKnownFlightRoutes(extractedFlights);
-        const mergedFlights = mergeAiFallback(rawText, knownRoutes.flights);
-        const reconciled = reconcileFlightsWithJourneyHeadings(rawText, mergedFlights);
+        // The text of a screenshot is a rougher copy of what the AI just saw.
+        const mergedFlights = picture ? knownRoutes.flights : mergeAiFallback(rawText, knownRoutes.flights);
+        const reconciled = reconcileFlightsWithJourneyHeadings(picture ? "" : rawText, mergedFlights);
         if (reconciled.issues.some((issue) => issue.level === "error")) {
           setAiError("AI extraction conflicts with the itinerary's trip headings or connection order. I left the local result unchanged and did not save this extraction to memory. Please review the source or retry AI Assist.");
           return;
         }
         const flights = reconciled.flights;
-        const out = convertFlights(flights, fallbackCabin, [...knownRoutes.issues, ...reconciled.issues], passengerCountRef.current);
+        const added = picture ? [] : factsNotInSource(rawText, flights);
+        const aiIssues: Issue[] = [
+          { level: "warn", text: "Read by AI: compare each flight with your source before selling." },
+          ...(added.length
+            ? [{ level: "warn" as const, text: `Not printed in your text, filled in by AI: ${added.join(" · ")}.` }]
+            : []),
+          ...(unidentified.length
+            ? [{ level: "warn" as const, text: `Left out, flight number not found: ${unidentified.join(" · ")}.` }]
+            : []),
+        ];
+        const out = convertFlights(flights, fallbackCabin, [...aiIssues, ...knownRoutes.issues, ...reconciled.issues], passengerCountRef.current);
         setResult(out);
 
         // Auto-learn only after the route structure passes the heading and
         // connection checks. This prevents one screenshot misread from being
         // silently reused on future conversions.
 
-        if (learningOn) {
+        // Facts the AI added itself are not remembered: they may be wrong.
+        if (learningOn && !picture && added.length === 0 && unidentified.length === 0) {
           learnItinerary(rawText, flights);
           // AI-read flights: remember routing/aircraft, but never let a model's
           // cabin/booking-class guess override a future pasted itinerary.
           out.segments.forEach((seg) => learnFlight(seg, { source: "ai" }));
           setLearnedVersion((v) => v + 1);
           setAiNote(
-            `🧠 AI read ${flights.length} flight${flights.length > 1 ? "s" : ""} and saved to memory! Future conversions of this itinerary will work automatically without AI.`
+            `🧠 AI read ${flights.length} flight${flights.length > 1 ? "s" : ""} and saved to memory. The same itinerary will convert without AI next time.`
           );
         } else {
           setAiNote(`AI read ${flights.length} flight${flights.length > 1 ? "s" : ""}. Review the output below.`);
@@ -438,7 +463,7 @@ export default function App() {
         // A temporarily overloaded model must never look like a converter or
         // itinerary failure, and never corrupts the local parser's result.
         if (e instanceof AiError && e.timedOut) {
-          setAiError("⏱️ AI Assist timed out after 30 seconds and was stopped. Your local conversion is still available; you can retry AI later.");
+          setAiError("⏱️ AI Assist took too long and was stopped. Your local conversion is still available; you can retry AI later.");
         } else if (e instanceof AiError && e.transient) {
           setAiError(
             e.status === 503 || e.status === undefined
@@ -446,7 +471,11 @@ export default function App() {
               : `🧭 AI Assist is temporarily unavailable (${e.status}). The local result below is unaffected — try again shortly.`
           );
         } else {
-          setAiError(e instanceof Error ? e.message : "AI extraction failed.");
+          setAiError(
+            e instanceof AiError && e.fatal
+              ? "The AI service did not accept your key. If the key is new, wait one minute and try again. Otherwise open AI Assist → Advanced → Change key."
+              : e instanceof Error ? e.message : "AI extraction failed."
+          );
         }
       } finally {
         setAiBusy(false);
@@ -469,7 +498,7 @@ export default function App() {
     const t = window.setTimeout(() => {
       aiAutoRef.current = key;
       void runAi(text);
-    }, 350);
+    }, 1200); // wait until typing has stopped: free keys have a daily limit
     return () => window.clearTimeout(t);
   }, [ai.enabled, ai.apiKey, text, result, runAi]);
 
@@ -483,6 +512,7 @@ export default function App() {
       return;
     }
     const url = URL.createObjectURL(file);
+    imageFileRef.current = file;
     setImage({ url, name: file.name, key });
     setOcrStatus("processing");
     setOcrProgress(0);
@@ -909,6 +939,21 @@ export default function App() {
                     same Sabre engine as typed text.
                   </p>
                 )}
+                {ai.apiKey && ocrStatus !== "processing" && (
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      disabled={aiBusy}
+                      onClick={() => imageFileRef.current && void runAi(text, imageFileRef.current)}
+                      className="rounded-md border border-honey/40 bg-honey/10 px-2.5 py-1 text-[11px] font-semibold text-honey transition hover:bg-honey/20 disabled:opacity-40"
+                    >
+                      {aiBusy ? "Reading…" : "Wrong or missing flights? Let AI read the picture"}
+                    </button>
+                    <p className="mt-1 text-[10.5px] text-slate-500">
+                      Sends the whole picture, including any names on it.
+                    </p>
+                  </div>
+                )}
                 {ocrStatus === "error" && <p className="mt-1 text-xs leading-relaxed text-rose-300">{ocrError}</p>}
                 <button
                   type="button"
@@ -991,6 +1036,17 @@ export default function App() {
 
           {/* ---- parse notes: warnings, errors and the learned-memory hint ---- */}
           <NotesList issues={showIssues} info={infoIssue} />
+
+          {/* ---- point newcomers to AI only when it would have helped ---- */}
+          {!ai.apiKey && !aiOpen && text.trim() !== "" && result && (!result.hasOutput || result.issues.some((i) => i.level === "error")) && (
+            <button
+              type="button"
+              onClick={() => setAiOpen(true)}
+              className="mt-3 w-full rounded-xl border border-honey/30 bg-honey/[0.06] px-4 py-3 text-left text-[12px] text-amber-100 transition hover:bg-honey/[0.12]"
+            >
+              <b>The converter could not read all of this.</b> AI Assist can try. Setting it up is free and takes about 2 minutes →
+            </button>
+          )}
 
           {/* ---- AI Assist panel ---- */}
           {aiOpen && (

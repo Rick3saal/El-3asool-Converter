@@ -8,6 +8,8 @@
 import { isGoogleFlightsStyleC, parseGoogleFlightsStyleC } from "./googleflights";
 import { splitDirections } from "./parsing/directions";
 import { parseCompactGdsRows } from "./parsing/gdsRows";
+import { enforceConnectionDates } from "./dates";
+import { isComplete, parseFlexible, printedEquipment } from "./parsing/flexible";
 import { parseGeneric } from "./parsing/generic";
 import { parseSabreBlock } from "./parsing/sabreBlock";
 import { preprocessText } from "./parsing/text";
@@ -28,7 +30,54 @@ export function parseItineraryText(rawText: string): ParseResult {
   return parsePreprocessedItinerary(preprocessText(rawText));
 }
 
+const CHECK_SOURCE: Issue = {
+  level: "warn",
+  text: "Unusual layout: please compare each flight with your source before selling.",
+};
+
+/**
+ * Read with the main reader; when it cannot finish, let the flexible reader
+ * try. The second result is used only if it completes more flights.
+ */
 export function parsePreprocessedItinerary(text: string): ParseResult {
+  const result = chooseReading(text);
+  for (const flight of result.flights) flight.equip ??= printedEquipment(text, flight);
+  return result;
+}
+
+function chooseReading(text: string): ParseResult {
+  const main = readKnownLayouts(text);
+  const flexible = parseFlexible(text).flights;
+  const id = (f: RawFlight) => `${f.airline}${Number(f.number)}`;
+  // the converter dates an undated connection from the leg before it
+  const dated = main.flights.map((f) => ({ ...f }));
+  enforceConnectionDates(dated);
+  const mainDone = main.flights.filter((_, i) => isComplete(dated[i]));
+  const certain = flexible.length > 0 && flexible.every(isComplete);
+  const coversMain = mainDone.every((f) => flexible.some((g) => id(g) === id(f)));
+
+  let better: boolean;
+  if (mainDone.length === main.flights.length && mainDone.length > 0) {
+    // Complete is not the same as whole: a flight may have been swallowed by
+    // the row above it. Step in only when the second reader is itself certain.
+    better = certain && coversMain && flexible.length > mainDone.length;
+  } else {
+    better = flexible.filter(isComplete).length > mainDone.length || (certain && coversMain && mainDone.length > 0);
+  }
+  if (!better) return main;
+
+  // Where both read the same leg the same way, the main reader knows more.
+  const same = (a: RawFlight, b: RawFlight) =>
+    id(a) === id(b) && a.origin === b.origin && a.dest === b.dest && a.dep === b.dep && a.arr === b.arr;
+  const flights = flexible.map((f) => {
+    const known = mainDone.find((m) => same(m, f));
+    return known ? { ...known, order: f.order, direction: f.direction } : f;
+  });
+  const learned = flights.some((f) => !mainDone.some((m) => same(m, f)));
+  return { flights, issues: learned ? [CHECK_SOURCE] : [], fastPath: false };
+}
+
+function readKnownLayouts(text: string): ParseResult {
   const issues: Issue[] = [];
 
   /* Sabre-format fast path */

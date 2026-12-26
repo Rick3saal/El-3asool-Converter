@@ -32,6 +32,8 @@ export interface Tok {
 }
 
 const WEEKDAY = "(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*";
+/** In "16 Mar 02:25" the 02 is an hour, not the 2nd of March. */
+export const NOT_A_CLOCK = "(?![0-9]|:[0-9]|\\s*[ap]\\.?m\\b)";
 const MON_NAME = `(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*`;
 
 export function cleanOperator(raw: string): string | null {
@@ -105,7 +107,7 @@ export function tokenize(text: string): { toks: Tok[]; opbyRanges: Array<[number
 
   /* dates: "Wed, Nov 4", "Nov 4, 2025", "4 Nov" */
   const dateRe = new RegExp(
-    `(?<![A-Za-z0-9])(?:${WEEKDAY}[,.]?\\s+)?(${MON_NAME})[a-z]*\\.?[\\s,]+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+(\\d{4}))?(?![0-9])`,
+    `(?<![A-Za-z0-9])(?:${WEEKDAY}[,.]?\\s+)?(${MON_NAME})[a-z]*\\.?[\\s,]+(\\d{1,2})(?:st|nd|rd|th)?${NOT_A_CLOCK}(?:[\\s,]+(\\d{4}))?(?![0-9])`,
     "gi"
   );
   while ((m = dateRe.exec(text)) !== null) {
