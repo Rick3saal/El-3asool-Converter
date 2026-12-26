@@ -96,35 +96,54 @@ const DST_EUROPE_AND_EGYPT = new Set(
     .split(" ")
 );
 
-export function tzOffsetMinutes(code: string, month?: number): number | null {
+/** A travel date, or just its month when the day is unknown. */
+export type When = number | { day: number; month: number; year?: number };
+
+const DST_UK = new Set("LHR LGW STN LTN MAN EDI GLA BHX".split(" "));
+const EGYPT = new Set("CAI HUR LXR SSH ALY".split(" "));
+const DST_AUSTRALIA = new Set("SYD MEL CBR ADL".split(" "));
+const DST_NEW_ZEALAND = new Set("AKL WLG CHC".split(" "));
+
+/** Day of the month of the nth (1-based) or last (-1) given weekday; Sunday = 0. */
+function weekdayOfMonth(year: number, month: number, weekday: number, nth: number): number {
+  if (nth > 0) {
+    const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+    return 1 + ((weekday - first + 7) % 7) + (nth - 1) * 7;
+  }
+  const last = new Date(Date.UTC(year, month, 0));
+  return last.getUTCDate() - ((last.getUTCDay() - weekday + 7) % 7);
+}
+
+/** Itineraries rarely print the year: flights are sold for the coming months. */
+function travelYear(month: number, day: number): number {
+  const now = new Date();
+  const thisYear = now.getUTCFullYear();
+  return Date.UTC(thisYear, month - 1, day) < now.getTime() - 2 * 86_400_000 ? thisYear + 1 : thisYear;
+}
+
+function isSummerTime(code: string, when: When): boolean {
+  const month = typeof when === "number" ? when : when.month;
+  const day = typeof when === "number" ? undefined : when.day;
+  const northAmerica = DST_NORTH_AMERICA.has(code) && !NO_DST_NORTH_AMERICA.has(code);
+  const southern = DST_AUSTRALIA.has(code) || DST_NEW_ZEALAND.has(code);
+  if (!northAmerica && !southern && !DST_UK.has(code) && !DST_EUROPE_AND_EGYPT.has(code)) return false;
+  if (day === undefined) return !southern && month >= 4 && month <= 10;
+
+  const year = (typeof when === "object" && when.year) || travelYear(month, day);
+  const at = month * 100 + day;
+  const on = (m: number, weekday: number, nth: number) => m * 100 + weekdayOfMonth(year, m, weekday, nth);
+  if (northAmerica) return at >= on(3, 0, 2) && at < on(11, 0, 1);
+  if (EGYPT.has(code)) return at >= on(4, 5, -1) && at <= on(10, 4, -1);
+  if (DST_NEW_ZEALAND.has(code)) return at >= on(9, 0, -1) || at < on(4, 0, 1);
+  if (DST_AUSTRALIA.has(code)) return at >= on(10, 0, 1) || at < on(4, 0, 1);
+  return at >= on(3, 0, -1) && at < on(10, 0, -1);
+}
+
+export function tzOffsetMinutes(code: string, when?: When): number | null {
   const c = code.toUpperCase();
   const base = TZ[c] ?? null;
   if (base === null) return null;
-
-  // Daylight Saving Time for UK (BST = UTC+60 between April and October)
-  if (
-    month !== undefined &&
-    month >= 4 &&
-    month <= 10 &&
-    (c === "LHR" || c === "LGW" || c === "STN" || c === "LTN" || c === "MAN" || c === "EDI" || c === "GLA" || c === "BHX")
-  ) {
-    return base + 60;
-  }
-
-  // Most US and Canadian airports observe daylight saving time. Arizona and
-  // Hawaii are intentionally excluded; Mexican DST rules vary by region/year.
-  if (month !== undefined && month >= 4 && month <= 10 && DST_NORTH_AMERICA.has(c) && !NO_DST_NORTH_AMERICA.has(c)) {
-    return base + 60;
-  }
-
-  // Central/continental Europe and Egypt also advance one hour during their
-  // spring-to-autumn daylight-saving period. Correct offsets matter for both
-  // overnight markers and locally computed block times (e.g. DXB–AMS).
-  if (month !== undefined && month >= 4 && month <= 10 && DST_EUROPE_AND_EGYPT.has(c)) {
-    return base + 60;
-  }
-
-  return base;
+  return when !== undefined && isSummerTime(c, when) ? base + 60 : base;
 }
 
 /** Infer the local calendar-day offset using both airport time zones. */
@@ -133,10 +152,10 @@ export function inferLocalArrivalDayOffset(
   dest: string,
   departure: number,
   arrival: number,
-  month?: number
+  when?: When
 ): 0 | 1 | 2 {
-  const originOffset = tzOffsetMinutes(origin, month);
-  const destOffset = tzOffsetMinutes(dest, month);
+  const originOffset = tzOffsetMinutes(origin, when);
+  const destOffset = tzOffsetMinutes(dest, when);
   if (originOffset !== null && destOffset !== null) {
     for (let day = 0; day <= 2; day++) {
       const elapsed = arrival + day * 1440 - departure + originOffset - destOffset;
@@ -152,10 +171,10 @@ export function estimateElapsed(
   dest: string,
   depMin: number,
   arrMin: number,
-  month?: number
+  when?: When
 ): { minutes: number; confident: boolean } {
-  const tzo = tzOffsetMinutes(origin, month);
-  const tzd = tzOffsetMinutes(dest, month);
+  const tzo = tzOffsetMinutes(origin, when);
+  const tzd = tzOffsetMinutes(dest, when);
   if (tzo !== null && tzd !== null) {
     // convert both to UTC, then wrap to (0, 1440]
     let diff = (arrMin - tzd) - (depMin - tzo);

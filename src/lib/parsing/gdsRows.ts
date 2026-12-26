@@ -76,7 +76,7 @@ export function parseCompactGdsRows(text: string): RawFlight[] | null {
       ? arrDayMarker as 1 | 2
       : explicitGap !== null && explicitGap >= 0 && explicitGap <= 2
         ? explicitGap as 0 | 1 | 2
-        : inferLocalArrivalDayOffset(origin, dest, dep, arr, date.month);
+        : inferLocalArrivalDayOffset(origin, dest, dep, arr, date);
     raw.push({
       airline: m[1].toUpperCase(),
       number: String(Number(m[2])),

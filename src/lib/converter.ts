@@ -401,7 +401,7 @@ export function convertFlights(
 
     const exactFlight = lookupKnownFlight(f.airline, f.number, f.origin, f.dest);
     const elapsed = resolveElapsed(
-      f.origin!, f.dest!, f.dep!, f.arr!, f.elapsed ?? exactFlight?.elapsed, f.date?.month
+      f.origin!, f.dest!, f.dep!, f.arr!, f.elapsed ?? exactFlight?.elapsed, f.date
     );
 
     /* Equipment lookup */

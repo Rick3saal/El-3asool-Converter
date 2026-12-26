@@ -71,15 +71,18 @@ const EQUIPMENT =
   "31[89N]|32[01ABNQ]|33[0239]|34[36]|35[19K]|38[08]|22[13]|29[05]|73[3-9GHJW]|7M[789J]|74[48]|75[237]|76[2347]|" +
   "77[237LW]|78[1789J]|E7[05W]|E9[05]|ER[34D]|CR[279J]|DH4|AT[57R]|SU9";
 
-/** The equipment code printed after the times on this flight's own row, if any. */
-export function printedEquipment(text: string, flight: RawFlight): string | undefined {
-  if (!flight.origin || !flight.dest) return undefined;
+/** Equipment and flight time printed after the clock times on this flight's own row ("350 16.05"). */
+export function printedOnRow(text: string, flight: RawFlight): { equip?: string; elapsed?: number } {
+  if (!flight.origin || !flight.dest) return {};
   const id = new RegExp(`\\b${flight.airline}[ *]*0*${Number(flight.number)}(?![0-9])`);
   const row = new RegExp(
-    `${flight.origin}[ \\-/→>]*${flight.dest}\\b.*?\\d{3,4}[APN]?\\D{1,3}\\d{3,4}[APN]?(?:[+¥]\\d)? +(${EQUIPMENT})(?![A-Z0-9:.-])`
+    `${flight.origin}[ \\-/→>]*${flight.dest}\\b.*?\\d{3,4}[APN]?\\D{1,3}\\d{3,4}[APN]?(?:[+¥]\\d)? +(${EQUIPMENT})(?![A-Z0-9:.-])(?: +(\\d{1,2})\\.([0-5]\\d)(?![\\d.]))?`
   );
   const rows = text.split("\n").filter((line) => id.test(line));
-  return rows.length === 1 ? row.exec(rows[0])?.[1] : undefined;
+  const m = rows.length === 1 ? row.exec(rows[0]) : null;
+  if (!m) return {};
+  const minutes = m[2] ? Number(m[2]) * 60 + Number(m[3]) : 0;
+  return { equip: m[1], elapsed: minutes > 0 && minutes <= 20 * 60 ? minutes : undefined };
 }
 
 /** Sabre/Amadeus status codes such as "HK1", which are not carriers. */
@@ -287,7 +290,7 @@ function build(anchor: Ev, evs: Ev[], heading: ParsedDate | undefined, onlyCabin
       flight.arrDay = (gap ?? plus) as 0 | 1 | 2;
       flight.arrDayExplicit = true;
     } else {
-      flight.arrDay = inferLocalArrivalDayOffset(flight.origin, flight.dest, flight.dep, flight.arr, flight.date.month);
+      flight.arrDay = inferLocalArrivalDayOffset(flight.origin, flight.dest, flight.dep, flight.arr, flight.date);
     }
   }
 

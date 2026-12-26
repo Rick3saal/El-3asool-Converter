@@ -12,7 +12,7 @@
  *  - continuous segment numbering across outbound + inbound
  */
 import { Segment, Cabin, Direction, Issue } from "./types";
-import { estimateElapsed } from "./airports";
+import { estimateElapsed, type When } from "./airports";
 import { airlineFromName } from "./airlines";
 
 const PRIMARY_MARKETING_ALIASES: Record<string, string[]> = {
@@ -210,10 +210,10 @@ export function resolveElapsed(
   dep: number,
   arr: number,
   explicit?: number,
-  month?: number
+  when?: When
 ): { minutes: number; confident: boolean } {
   if (explicit !== undefined) return { minutes: explicit, confident: true };
-  return estimateElapsed(origin, dest, dep, arr, month);
+  return estimateElapsed(origin, dest, dep, arr, when);
 }
 
 export type { Segment, Cabin, Direction };

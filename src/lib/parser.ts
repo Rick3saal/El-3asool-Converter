@@ -9,7 +9,7 @@ import { isGoogleFlightsStyleC, parseGoogleFlightsStyleC } from "./googleflights
 import { splitDirections } from "./parsing/directions";
 import { parseCompactGdsRows } from "./parsing/gdsRows";
 import { enforceConnectionDates } from "./dates";
-import { isComplete, parseFlexible, printedEquipment } from "./parsing/flexible";
+import { isComplete, parseFlexible, printedOnRow } from "./parsing/flexible";
 import { parseGeneric } from "./parsing/generic";
 import { parseSabreBlock } from "./parsing/sabreBlock";
 import { preprocessText } from "./parsing/text";
@@ -41,7 +41,14 @@ const CHECK_SOURCE: Issue = {
  */
 export function parsePreprocessedItinerary(text: string): ParseResult {
   const result = chooseReading(text);
-  for (const flight of result.flights) flight.equip ??= printedEquipment(text, flight);
+  for (const flight of result.flights) {
+    const printed = printedOnRow(text, flight);
+    flight.equip ??= printed.equip;
+    if (!flight.elapsedExplicit && printed.elapsed !== undefined) {
+      flight.elapsed = printed.elapsed;
+      flight.elapsedExplicit = true;
+    }
+  }
   return result;
 }
 

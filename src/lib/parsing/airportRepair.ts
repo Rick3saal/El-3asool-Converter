@@ -47,6 +47,6 @@ export function repairConnectedAirportOcr<T extends {
     const printedArrivalGap = flight.arrivalDate ? dateGapDays(flight.date, flight.arrivalDate) : null;
     flight.arrDay = printedArrivalGap !== null && printedArrivalGap >= 0 && printedArrivalGap <= 2
       ? printedArrivalGap as 0 | 1 | 2
-      : inferLocalArrivalDayOffset(flight.origin, flight.dest, flight.dep, flight.arr, flight.date.month);
+      : inferLocalArrivalDayOffset(flight.origin, flight.dest, flight.dep, flight.arr, flight.date);
   }
 }

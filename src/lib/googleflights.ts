@@ -706,7 +706,7 @@ export function parseGoogleFlightsStyleC(text: string): RawFlight[] | null {
     ) {
       // For westbound flights the destination's local clock can be earlier
       // on the SAME calendar date (e.g. PVG 5:25 PM → SEA 12:05 PM).
-      arrDay = inferLocalArrivalDayOffset(origin, dest, dep, arr, date.month);
+      arrDay = inferLocalArrivalDayOffset(origin, dest, dep, arr, date);
     } else if (arrDay === 0 && dep !== undefined && arr !== undefined && arr < dep) {
       arrDay = 1;
     }
