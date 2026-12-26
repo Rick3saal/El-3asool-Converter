@@ -48,6 +48,8 @@ export interface RawFlight {
   elapsedExplicit?: boolean;
   /** operating carrier display name, e.g. AIR CANADA EXPRESS - JAZZ */
   operatedBy?: string;
+  /** the route or a time was not in the text but remembered from an earlier trip */
+  fromMemory?: boolean;
   /** reading order index */
   order: number;
   /** set true when merged from a technical stop */

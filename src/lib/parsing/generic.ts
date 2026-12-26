@@ -74,6 +74,7 @@ function findCores(text: string, opbyRanges: Array<[number, number]>): Core[] {
 /* ---------------- working flight ---------------- */
 
 interface Work {
+  fromMemory?: boolean;
   airline: string;
   number: string;
   hasStarFlag?: boolean;
@@ -529,6 +530,7 @@ export function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
     if (!w.origin || !w.dest) {
       const k = lookupFlightKnowledge(w.airline, w.number);
       if (k) {
+        w.fromMemory = true;
         if (!w.origin && k.origin) w.origin = k.origin;
         if (!w.dest && k.dest) w.dest = k.dest;
       }
@@ -634,6 +636,7 @@ export function parseGeneric(text: string): { works: Work[]; issues: Issue[] } {
     if (w.dep === undefined || w.arr === undefined) {
       const k = lookupFlightKnowledge(w.airline, w.number);
       if (k) {
+        w.fromMemory = true;
         if (w.dep === undefined && k.dep !== undefined) w.dep = k.dep;
         if (w.arr === undefined && k.arr !== undefined) {
           w.arr = k.arr;

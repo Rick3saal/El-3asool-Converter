@@ -189,7 +189,7 @@ export interface AiAttemptInfo {
 }
 
 // These models think before they answer; 12 seconds cut long itineraries off.
-export const AI_REQUEST_TIMEOUT_MS = 35_000;
+export const AI_REQUEST_TIMEOUT_MS = 25_000;
 export const AI_TOTAL_TIMEOUT_MS = 75_000;
 
 /** A screenshot, sent as it is. */
@@ -204,7 +204,7 @@ export interface AiRunOptions {
   attemptsPerModel?: number;
   /** base backoff delay in ms (default 700) */
   baseDelayMs?: number;
-  /** per HTTP request deadline (default 35 seconds) */
+  /** per HTTP request deadline (default 25 seconds) */
   requestTimeoutMs?: number;
   /** total extraction deadline across retries/models (default 75 seconds) */
   totalTimeoutMs?: number;
@@ -748,10 +748,12 @@ export async function callModelWithRetry(
   settings: AiSettings,
   opts: AiRunOptions = {}
 ): Promise<{ content: string; model: string }> {
-  const attemptsPerModel = Math.max(1, opts.attemptsPerModel ?? 3);
   const baseDelay = opts.baseDelayMs ?? 700;
   const sleep = opts.sleep ?? defaultSleep;
   const models = modelChain(settings);
+  // One busy model must not use up the time: go round the others, then start again.
+  const attemptsPerModel = Math.max(1, opts.attemptsPerModel ?? (models.length > 1 ? 1 : 3));
+  let roundsLeft = opts.attemptsPerModel === undefined && models.length > 1 ? 2 : 0;
   const attemptedModels = new Set<string>();
   const timeoutMs = Math.max(1, opts.totalTimeoutMs ?? AI_TOTAL_TIMEOUT_MS);
   const requestTimeoutMs = Math.max(1, opts.requestTimeoutMs ?? AI_REQUEST_TIMEOUT_MS);
@@ -762,7 +764,15 @@ export async function callModelWithRetry(
   let discoveryAttempted = false;
 
   try {
-    while (modelIndex < models.length) {
+    while (modelIndex < models.length || (roundsLeft > 0 && lastError?.transient)) {
+      if (modelIndex >= models.length) {
+        roundsLeft--;
+        modelIndex = 0;
+        attemptedModels.clear();
+        const wait = backoffDelay(3 - roundsLeft, baseDelay * 2, lastError?.retryAfterSec);
+        opts.onAttempt?.({ model: models[0], attempt: 1, willRetryInMs: wait, message: "All AI models are busy — trying again…" });
+        await retrySleep(wait, sleep, controller.signal);
+      }
       const model = models[modelIndex++];
       if (attemptedModels.has(model)) continue;
       attemptedModels.add(model);

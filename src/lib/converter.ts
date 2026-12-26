@@ -3,6 +3,7 @@
  * Both TEXT and IMAGE (OCR) flows converge here — one conversion path,
  * one formatter, one validator.
  */
+import { isComplete } from "./parsing/flexible";
 import { Cabin, ConverterResult, Issue, RawFlight, Segment, SourceStated, UnknownClassQuestion } from "./types";
 import { parsePreprocessedItinerary, preprocessText, splitDirections } from "./parser";
 import {
@@ -65,7 +66,8 @@ export function convertToSabre(
       const knownRoutes = correctKnownFlightRoutes(learned.flights);
       const reconciled = reconcileFlightsWithJourneyHeadings(
         rawText,
-        mergeSourceFlights(parse.flights, knownRoutes.flights)
+        mergeSourceFlights(learned.isAdaptedDates ? parse.flights : preferComplete(parse.flights, knownRoutes.flights), knownRoutes.flights)
+          .map((f) => ({ ...f, fromMemory: undefined }))
       );
       if (reconciled.issues.some((issue) => issue.level === "error")) {
         // Do not let a stale, structurally inconsistent learned extraction
@@ -169,7 +171,57 @@ export function mergeSourceFlights(source: RawFlight[], fallback: RawFlight[]): 
 /** Use the deterministic source reader to protect data during AI fallback. */
 export function mergeAiFallback(rawText: string, aiFlights: RawFlight[]): RawFlight[] {
   const local = parsePreprocessedItinerary(preprocessText(rawText)).flights;
-  return mergeSourceFlights(local, aiFlights);
+  return mergeSourceFlights(preferComplete(local, aiFlights), aiFlights).map((f) => ({ ...f, fromMemory: undefined }));
+}
+
+/**
+ * A row the local reader could not finish is a row it did not understand, so
+ * the values it did pick up may belong to a neighbour. Where the other reading
+ * has that flight complete, take its route, date and times as a set.
+ */
+function preferComplete(local: RawFlight[], other: RawFlight[]): RawFlight[] {
+  return local.map((f) => {
+    if (isComplete(f)) return f;
+    const sameNumber = other.filter((o) => o.airline === f.airline && Number(o.number) === Number(f.number) && isComplete(o));
+    if (sameNumber.length !== 1) return f;
+    const o = sameNumber[0];
+    return {
+      ...f,
+      number: o.number,
+      origin: o.origin,
+      dest: o.dest,
+      date: o.date,
+      dateExplicit: o.dateExplicit,
+      arrivalDate: o.arrivalDate,
+      dep: o.dep,
+      arr: o.arr,
+      arrDay: o.arrDay,
+      arrDayExplicit: o.arrDayExplicit,
+      elapsed: o.elapsed,
+      elapsedExplicit: o.elapsedExplicit,
+      cabin: o.cabin ?? f.cabin,
+      bookingClass: o.bookingClass ?? f.bookingClass,
+      direction: o.direction ?? f.direction,
+      directionHint: undefined,
+    };
+  });
+}
+
+/** Where a complete local reading and the AI disagree, the agent decides. */
+export function aiDisagreements(rawText: string, aiFlights: RawFlight[]): string[] {
+  const local = parsePreprocessedItinerary(preprocessText(rawText)).flights.filter(isComplete);
+  return local.flatMap((f) => {
+    const same = aiFlights.filter((o) => o.airline === f.airline && Number(o.number) === Number(f.number) && isComplete(o));
+    if (same.length !== 1) return [];
+    const o = same[0];
+    const differs = [
+      (o.origin !== f.origin || o.dest !== f.dest) && "route",
+      (o.date!.day !== f.date!.day || o.date!.month !== f.date!.month) && "date",
+      o.dep !== f.dep && "departure time",
+      o.arr !== f.arr && "arrival time",
+    ].filter(Boolean);
+    return differs.length ? [`${f.airline} ${f.number}: ${differs.join(", ")}`] : [];
+  });
 }
 
 /**
@@ -261,6 +313,13 @@ export function convertFlights(
         text: `${label}${route}: missing ${missing.join(", ")} — add this information to the itinerary text so the segment can be built.`,
       });
       continue;
+    }
+
+    if (f.fromMemory) {
+      issues.push({
+        level: "error",
+        text: `${label}${route}: the route or times are not clear in your text and came from an earlier trip in memory. Check the route, date and times before selling.`,
+      });
     }
 
     // Cabin & booking class determination:

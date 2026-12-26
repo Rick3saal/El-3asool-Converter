@@ -164,6 +164,7 @@ function readKnownLayouts(text: string): ParseResult {
     operatedBy: w.operatedBy,
     order: w.order,
     directionHint: w.directionHint,
+    fromMemory: w.fromMemory,
   }));
   flights.forEach((f, idx) => {
     f.order = idx;

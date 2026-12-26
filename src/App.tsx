@@ -14,7 +14,7 @@ import {
   lookupFlightsOnline,
 } from "./lib/ai";
 import { saveLearnedClass } from "./lib/cabinClasses";
-import { assembleFromSegments, convertFlights, convertToSabre, mergeAiFallback } from "./lib/converter";
+import { aiDisagreements, assembleFromSegments, convertFlights, convertToSabre, mergeAiFallback } from "./lib/converter";
 import { correctKnownFlightRoutes, reconcileFlightsWithJourneyHeadings } from "./lib/itineraryConsistency";
 import {
   clearLearned,
@@ -428,11 +428,15 @@ export default function App() {
           return;
         }
         const flights = reconciled.flights;
+        const disagreements = picture ? [] : aiDisagreements(rawText, knownRoutes.flights);
         const added = picture ? [] : factsNotInSource(rawText, flights);
         const aiIssues: Issue[] = [
           { level: "warn", text: "Read by AI: compare each flight with your source before selling." },
           ...(added.length
             ? [{ level: "warn" as const, text: `Not printed in your text, filled in by AI: ${added.join(" · ")}.` }]
+            : []),
+          ...(disagreements.length
+            ? [{ level: "warn" as const, text: `AI read these differently from the converter, so check them: ${disagreements.join(" · ")}. The converter's reading is shown.` }]
             : []),
           ...(unidentified.length
             ? [{ level: "warn" as const, text: `Left out, flight number not found: ${unidentified.join(" · ")}.` }]
@@ -446,7 +450,7 @@ export default function App() {
         // silently reused on future conversions.
 
         // Facts the AI added itself are not remembered: they may be wrong.
-        if (learningOn && !picture && added.length === 0 && unidentified.length === 0) {
+        if (learningOn && !picture && added.length === 0 && unidentified.length === 0 && disagreements.length === 0) {
           learnItinerary(rawText, flights);
           // AI-read flights: remember routing/aircraft, but never let a model's
           // cabin/booking-class guess override a future pasted itinerary.
